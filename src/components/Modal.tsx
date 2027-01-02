@@ -5,12 +5,19 @@ interface ModalProps {
   onClose: () => void;
   children: React.ReactNode;
   title?: string;
+  panelClassName?: string;
 }
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])';
 
-const Modal: React.FC<ModalProps> = ({ isOpen, onClose, children, title }) => {
+const Modal: React.FC<ModalProps> = ({
+  isOpen,
+  onClose,
+  children,
+  title,
+  panelClassName = 'max-w-[min(32rem,calc(100vw-2rem))]',
+}) => {
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const previouslyFocused = useRef<HTMLElement | null>(null);
@@ -70,25 +77,25 @@ const Modal: React.FC<ModalProps> = ({ isOpen, onClose, children, title }) => {
       <div
         ref={panelRef}
         tabIndex={-1}
-        className="lws-card-raised w-full max-w-lg outline-none"
+        className={`lws-card-raised w-full ${panelClassName} outline-none`}
         style={{ animation: 'lwsModalIn 0.22s var(--lws-ease)' }}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
       >
-        <div className="flex justify-between items-center gap-4 p-5 border-b border-[color:var(--lws-line)]">
+        <div className="flex justify-between items-center gap-3 p-4 sm:p-5 border-b border-[color:var(--lws-line)]">
           {title && (
             <h2
               id={titleId}
-              className="text-lg font-extrabold tracking-tight text-[color:var(--lws-ink)]"
+              className="min-w-0 break-words text-base sm:text-lg font-extrabold tracking-tight text-[color:var(--lws-ink)]"
             >
               {title}
             </h2>
           )}
           <button
             onClick={onClose}
-            className="w-9 h-9 flex items-center justify-center rounded-lg text-[color:var(--lws-muted)] hover:text-[color:var(--lws-ink)] hover:bg-[color:var(--lws-surface-muted)] transition-colors ml-auto"
+            className="w-9 h-9 shrink-0 flex items-center justify-center rounded-lg text-[color:var(--lws-muted)] hover:text-[color:var(--lws-ink)] hover:bg-[color:var(--lws-surface-muted)] transition-colors ml-auto"
             aria-label="Close modal"
           >
             <svg
@@ -108,7 +115,7 @@ const Modal: React.FC<ModalProps> = ({ isOpen, onClose, children, title }) => {
             </svg>
           </button>
         </div>
-        <div className="p-5 max-h-[80vh] overflow-y-auto">{children}</div>
+        <div className="p-4 sm:p-5 max-h-[80vh] overflow-y-auto">{children}</div>
       </div>
     </div>
   );

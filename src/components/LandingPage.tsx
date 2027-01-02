@@ -5,7 +5,7 @@
  * Preserves all existing routes, anchor IDs (#top, #how, #topics, #about),
  * props (onGetStarted), and authenticated voice greeting.
  */
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   MotionConfig,
   motion,
@@ -16,8 +16,13 @@ import {
 import { useVoice } from '../context/VoiceContext';
 import { useAuth } from '../context/AuthContext';
 import { useSashaAnchor } from '../hooks/useSashaAnchor';
-import HeroScene, { type NoticeBoardControlsHandle } from './hero/HeroScene';
-import type { NoticeBoardState } from './hero/NoticeBoard';
+import type { CalendarBoardControlsHandle } from './hero/HeroScene';
+
+// three.js classroom is loaded as its own chunk, in parallel with the hero copy.
+const HeroScene = lazy(() => import('./hero/HeroScene'));
+import type { CalendarBoardState } from './hero/ClassroomSideBoards';
+import { NOTICE_CONCEPTS } from './hero/mathConcepts';
+import { COURSE_CATALOG, type CourseBookSpec } from './hero/courseCatalog';
 import HeroSpeechBubble from './HeroSpeechBubble';
 import SiteFooter from './SiteFooter';
 import {
@@ -41,7 +46,7 @@ interface LandingPageProps {
 
 const BENEFITS = [
   'Explore concepts your way',
-  'Solve problems step by step',
+  'Solve problems step-by-step',
   "Learn with Sasha's voice",
 ];
 
@@ -145,8 +150,6 @@ export default function LandingPage({ onGetStarted }: LandingPageProps) {
   const mainWrapRef = useRef<HTMLDivElement | null>(null);
   const topicsRef = useRef<HTMLElement | null>(null);
   const aboutRef = useRef<HTMLElement | null>(null);
-  const noticeControlsRef = useRef<NoticeBoardControlsHandle | null>(null);
-  const [noticeState, setNoticeState] = useState<NoticeBoardState | null>(null);
   const prefersReducedMotion = Boolean(useReducedMotion());
 
   const { scrollYProgress } = useScroll({
@@ -181,6 +184,35 @@ export default function LandingPage({ onGetStarted }: LandingPageProps) {
   // right in front of the EducationalBoard.
   useSashaAnchor(anchorRef, 'landing', { fillY: 0.92, fillX: 0.8, max: 1.55 });
 
+  const calendarControlsRef = useRef<CalendarBoardControlsHandle | null>(null);
+  const [calendarState, setCalendarState] = useState<CalendarBoardState>({
+    view: 'calendar',
+    year: 2026,
+    month: 11,
+    hoveredControl: null,
+  });
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [hoveredCourse, setHoveredCourse] = useState<CourseBookSpec | null>(null);
+  const [focusedCourseId, setFocusedCourseId] = useState<string | null>(null);
+  const [selectedCourse, setSelectedCourse] = useState<CourseBookSpec | null>(null);
+  const [navigatingCourseId, setNavigatingCourseId] = useState<string | null>(null);
+  const [shelfOpen, setShelfOpen] = useState(false);
+  const [conceptsOpen, setConceptsOpen] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedCourse(null);
+        setNavigatingCourseId(null);
+        setFocusedCourseId(null);
+        setShelfOpen(false);
+        setCalendarOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   useEffect(() => {
     setMood('wave');
     const t = setTimeout(() => {
@@ -210,17 +242,33 @@ export default function LandingPage({ onGetStarted }: LandingPageProps) {
               : 'relative h-[128svh] sm:h-[142svh]'
           }
         >
-          <section className="sticky top-0 h-[100svh] flex flex-col justify-between pt-[calc(var(--lws-header-h)+1.25rem)] pb-5 sm:pb-7 px-6 overflow-hidden">
+          <section className="sticky top-0 h-[100svh] flex flex-col justify-between pt-3.5 sm:pt-5 pb-4 sm:pb-6 px-4 sm:px-6 overflow-hidden">
             {/* Full-bleed procedural 3D classroom canvas with smooth exit blend */}
             <motion.div
               style={prefersReducedMotion ? undefined : { opacity: heroCanvasOpacity }}
               className="absolute inset-0 pointer-events-none"
             >
-              <HeroScene
-                heroRef={heroRef}
-                noticeControlsRef={noticeControlsRef}
-                onNoticeStateChange={setNoticeState}
-              />
+              <Suspense fallback={null}>
+                <HeroScene
+                  heroRef={heroRef}
+                  calendarControlsRef={calendarControlsRef}
+                  onCalendarStateChange={setCalendarState}
+                  onCalendarOpen={() => {
+                    setCalendarOpen(true);
+                    setShelfOpen(false);
+                    setConceptsOpen(false);
+                  }}
+                  onCourseHover={setHoveredCourse}
+                  onCourseSelect={(course) => {
+                    setSelectedCourse(course);
+                    setNavigatingCourseId(null);
+                    setShelfOpen(false);
+                  }}
+                  focusedCourseId={focusedCourseId}
+                  selectedCourseId={selectedCourse?.id ?? null}
+                  navigatingCourseId={navigatingCourseId}
+                />
+              </Suspense>
             </motion.div>
 
             {/* Seamless bottom horizon feather into lower #FFF8F0 sections */}
@@ -229,177 +277,476 @@ export default function LandingPage({ onGetStarted }: LandingPageProps) {
               className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] h-16 bg-gradient-to-t from-[#FFF8F0] to-transparent"
             />
 
-            {/* Top HUD badge — pointer-events-none wrapper */}
+            {/* Top HUD bar — offset cleanly below floating header across all viewports */}
             <motion.div
               style={
                 prefersReducedMotion
                   ? undefined
                   : { opacity: heroHudOpacity, y: heroHudY }
               }
-              className="relative z-10 mx-auto w-full max-w-[1200px] pointer-events-none flex items-center justify-between"
+              className="relative z-10 mx-auto w-full max-w-[1200px] pt-[80px] sm:pt-[76px] pointer-events-none flex items-center justify-end"
             >
-              <motion.span
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.55, ease: EASE_OUT_EXPO }}
-                className="inline-flex items-center gap-2 rounded-full bg-[#FFFFFF]/95 border border-[#FFB15E]/65 px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-[#FF7A00] shadow-[0_4px_14px_-6px_rgba(255,122,0,0.22)]"
-              >
-                <span
-                  className="h-1.5 w-1.5 rounded-full bg-[#FF7A00]"
-                  aria-hidden="true"
-                />
-                AI Math Tutor · 3D Classroom
-              </motion.span>
-
-              {noticeState && (
-                <div
-                  role="region"
-                  aria-label="Noticeboard concept controls"
-                  className="hidden [@media(min-width:640px)_and_(min-aspect-ratio:19/20)]:inline-flex items-center gap-1.5 rounded-full bg-[#FFFFFF]/95 border border-[#FFB15E]/65 px-2.5 py-1 text-[11px] font-bold text-[#3D2E22] shadow-[0_4px_14px_-6px_rgba(255,122,0,0.22)] pointer-events-auto"
+              <div className="flex items-center gap-2 pointer-events-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConceptsOpen((v) => !v);
+                    setShelfOpen(false);
+                  }}
+                  aria-expanded={conceptsOpen}
+                  aria-controls="classroom-math-concepts"
+                  className="inline-flex [@media(min-width:640px)_and_(min-aspect-ratio:19/20)]:hidden min-h-[40px] items-center gap-1.5 rounded-full bg-[#FFFFFF]/95 border border-[#FFB15E]/65 px-3 py-1.5 text-[11px] font-bold text-[#2A1F17] shadow-[0_4px_14px_-6px_rgba(255,122,0,0.22)] hover:bg-[#FFF8F0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00] transition-colors"
                 >
-                  <span className="px-1.5 text-[#E86500] tabular-nums">
-                    {String(noticeState.index + 1).padStart(2, '0')}/
-                    {String(noticeState.total).padStart(2, '0')} ·{' '}
-                    {noticeState.shortTitle}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => noticeControlsRef.current?.prev()}
-                    aria-label="Previous math concept"
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-[#FFB15E]/60 text-[#E86500] hover:bg-[#FFF8F0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00] transition-colors"
-                  >
-                    ‹
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => noticeControlsRef.current?.togglePause()}
-                    aria-label={
-                      noticeState.paused
-                        ? 'Resume noticeboard animation'
-                        : 'Pause noticeboard animation'
-                    }
-                    aria-pressed={noticeState.paused}
-                    className="inline-flex h-6 px-2 items-center justify-center rounded-full bg-[#FF7A00] text-[#FFFFFF] hover:bg-[#E86500] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00] focus-visible:ring-offset-1 transition-colors"
-                  >
-                    {noticeState.paused ? 'Play' : 'Pause'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => noticeControlsRef.current?.next()}
-                    aria-label="Next math concept"
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-[#FFB15E]/60 text-[#E86500] hover:bg-[#FFF8F0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00] transition-colors"
-                  >
-                    ›
-                  </button>
-                </div>
-              )}
+                  <span>Math Concepts</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCalendarOpen((v) => !v);
+                    setShelfOpen(false);
+                    setConceptsOpen(false);
+                  }}
+                  aria-expanded={calendarOpen}
+                  aria-controls="classroom-calendar-dialog"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#FFFFFF] border border-[#FFB15E]/65 px-3 py-1.5 text-[11px] font-bold text-[#2A1F17] shadow-[0_4px_14px_-6px_rgba(255,122,0,0.22)] hover:bg-[#FFF8F0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00] transition-colors"
+                >
+                  <span>Schedule</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShelfOpen((v) => !v);
+                    setConceptsOpen(false);
+                    setCalendarOpen(false);
+                  }}
+                  aria-expanded={shelfOpen}
+                  aria-controls="classroom-course-shelf"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#FFFFFF]/95 border border-[#FFB15E]/65 px-3 py-1.5 text-[11px] font-bold text-[#E86500] shadow-[0_4px_14px_-6px_rgba(255,122,0,0.22)] hover:bg-[#FFF8F0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00] transition-colors"
+                >
+                  <BookOpenIcon width={13} height={13} aria-hidden="true" />
+                  <span>Courses ({COURSE_CATALOG.length})</span>
+                </button>
+              </div>
             </motion.div>
 
-            {/* Central 3D focal space — SashaStage renders the original GLB Sasha here */}
+            {/* Accessible 3D Bookshelf Course Hover Pill */}
+            {hoveredCourse && !selectedCourse && !shelfOpen && (
+              <div
+                aria-live="polite"
+                className="pointer-events-none absolute right-6 top-32 z-20 hidden sm:flex items-center gap-2 rounded-full bg-[#FFFFFF]/95 border border-[#FFB15E] px-3.5 py-1.5 text-xs font-bold text-[#2A1F17] shadow-[0_8px_22px_-8px_rgba(255,122,0,0.28)]"
+              >
+                <span className="h-2 w-2 rounded-full bg-[#FF7A00]" aria-hidden="true" />
+                <span>{hoveredCourse.title}</span>
+                <span className="text-[#E86500] font-semibold">
+                  · {hoveredCourse.category}
+                </span>
+              </div>
+            )}
+
+            {/* Central 3D focal space — SashaStage grounds the original GLB Sasha near the classroom floor */}
             <motion.div
               style={prefersReducedMotion ? undefined : { opacity: heroHudOpacity }}
-              className="relative z-10 flex-1 min-h-[170px] sm:min-h-[240px] flex flex-col items-center justify-end pb-4 sm:pb-0 pointer-events-none"
+              className="relative z-10 flex-1 min-h-[150px] flex flex-col items-center justify-end pb-4 md:pb-2 lg:pb-2 pointer-events-none"
             >
               <HeroSpeechBubble />
               <div
                 ref={anchorRef}
-                className="w-[205px] sm:w-[270px] h-[175px] sm:h-[245px] lg:h-[270px]"
+                className="w-[136px] sm:w-[190px] lg:w-[225px] h-[142px] sm:h-[205px] lg:h-[235px]"
                 aria-hidden="true"
               />
             </motion.div>
 
-            {/* Bottom HUD bar + mathematical scroll cue */}
+            {/* Bottom HUD: Left-side Hero Information Panel (overlay on md+) + bottom-center Scroll cue */}
             <motion.div
               style={
                 prefersReducedMotion
                   ? undefined
                   : { opacity: heroHudOpacity, y: heroHudY }
               }
-              className="relative z-10 mx-auto w-full max-w-[1200px] pointer-events-none flex flex-col gap-3"
+              className="relative z-20 mx-auto w-full max-w-[1200px] pointer-events-none flex flex-col gap-2"
             >
               <motion.div
                 initial={{ opacity: 0, y: 18 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.65, delay: 0.15, ease: EASE_OUT_EXPO }}
-                className="w-full lg:max-w-[780px] lg:mr-auto rounded-2xl bg-[#FFFFFF]/95 border border-[#D9D9D9] p-3.5 sm:p-5 shadow-[0_14px_36px_-18px_rgba(255,122,0,0.24)] flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-5"
+                className="relative isolate w-full md:max-w-[540px] md:mx-auto lg:mx-0 lg:absolute lg:left-0 lg:bottom-8 lg:max-w-[440px] flex flex-col gap-3.5 sm:gap-4 text-[#2A1F17] [text-shadow:0_0_14px_rgba(255,248,240,0.95),0_1px_2px_rgba(255,248,240,0.9)]"
               >
-                <div className="max-w-[460px]">
-                  <h1 className="text-[1.35rem] sm:text-[1.85rem] lg:text-[2rem] font-extrabold tracking-[-0.035em] leading-[1.12] text-[#FF7A00]">
-                    LEARN WITH SASHA
-                  </h1>
-                  <p className="mt-1.5 sm:mt-2 text-[12.5px] sm:text-[14.5px] leading-[1.45] sm:leading-[1.55] text-[#4A382B]">
-                    Personalized math learning that feels like having a tutor beside you —
-                    patient, clear, and available whenever you need help.
-                  </p>
-                  <ul className="mt-2 sm:mt-3 flex flex-wrap gap-x-4 sm:gap-x-5 gap-y-1.5 sm:gap-y-2">
-                    {BENEFITS.map((label) => (
-                      <li
-                        key={label}
-                        className="inline-flex items-center gap-1.5 sm:gap-2 text-[11.5px] sm:text-[13.5px] font-semibold text-[#3D2E22]"
-                      >
-                        <span
-                          className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#FFF8F0] border border-[#FFB15E] text-[#FF7A00]"
-                          aria-hidden="true"
-                        >
-                          <CheckIcon width={10} height={10} />
-                        </span>
-                        <span>{label}</span>
-                      </li>
-                    ))}
-                  </ul>
+                {/* Soft feathered white haze behind the text: no edges, fades to fully transparent */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-x-8 -inset-y-10 -z-10 blur-xl bg-[radial-gradient(ellipse_at_center,rgba(255,255,255,0.62)_0%,rgba(255,252,247,0.42)_42%,rgba(255,252,247,0)_72%)]"
+                />
+
+                {/* Eyebrow: plain type with a short orange rule */}
+                <div className="flex items-center gap-2.5 text-[11px] font-extrabold uppercase leading-none tracking-[0.16em] text-[#C95400]">
+                  <span aria-hidden="true" className="h-[3px] w-9 bg-[#FF7A00]" />
+                  <span aria-hidden="true" className="text-[#FF7A00]">
+                    ★
+                  </span>
+                  <span>PERSONALIZED AI MATH TUTOR</span>
                 </div>
 
-                <div className="pointer-events-auto flex flex-row items-center gap-2.5 sm:gap-3 shrink-0">
+                {/* Headline + description */}
+                <div className="space-y-2.5">
+                  <h1 className="text-balance text-[1.55rem] sm:text-[1.95rem] lg:text-[2.2rem] font-extrabold tracking-[-0.035em] leading-[1.06] text-[#2A1F17]">
+                    Personalized math learning that feels like having{' '}
+                    <span className="text-[#E86500]">a tutor beside you.</span>
+                  </h1>
+                  <p className="max-w-[34ch] text-[13px] sm:text-[14px] lg:text-[15px] font-medium leading-[1.5] text-[#3D2E22]">
+                    Patient, clear, and available whenever you need help.
+                  </p>
+                </div>
+
+                {/* Numbered features, separated by hairlines only */}
+                <ul className="border-t border-[#2A1F17]/25">
+                  {BENEFITS.map((label, i) => (
+                    <li
+                      key={label}
+                      className="grid grid-cols-[1.9rem_1fr_auto] items-center gap-2 border-b border-[#2A1F17]/25 py-2 text-[13px] sm:text-[13.5px] lg:text-[14px] font-bold text-[#2A1F17]"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="font-mono text-[11px] font-bold leading-none text-[#C95400]"
+                      >
+                        {String(i + 1).padStart(2, '0')}
+                      </span>
+                      <span className="leading-tight">{label}.</span>
+                      <span
+                        className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#FF7A00] text-[#FFFFFF]"
+                        aria-hidden="true"
+                      >
+                        <CheckIcon width={9} height={9} />
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+
+                {/* Actions */}
+                <div className="pointer-events-auto grid grid-cols-2 sm:grid-cols-[1.25fr_1fr] gap-2.5 [text-shadow:none]">
                   <button
                     type="button"
                     onClick={onGetStarted}
-                    className="group flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-full bg-[#FF7A00] px-5 sm:px-7 py-2.5 sm:py-3.5 text-xs sm:text-sm font-bold tracking-[0.01em] text-[#FFFFFF] shadow-[0_10px_24px_-8px_rgba(255,122,0,0.52),inset_0_1px_0_rgba(255,255,255,0.28)] transition-[transform,background-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:bg-[#E86500] hover:shadow-[0_14px_28px_-8px_rgba(232,101,0,0.55)] active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FFFFFF]"
+                    className="group inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[#FF7A00] px-5 text-[13px] font-extrabold tracking-[0.02em] text-[#FFFFFF] shadow-[0_10px_22px_-10px_rgba(201,84,0,0.7)] transition-[transform,background-color] duration-200 hover:-translate-y-0.5 hover:bg-[#E86500] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A1F17] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FFF8F0]"
                   >
                     <span>Get Started</span>
                     <ArrowRightIcon
-                      width={16}
-                      height={16}
+                      width={14}
+                      height={14}
                       className="transition-transform duration-200 group-hover:translate-x-0.5"
                     />
                   </button>
 
                   <a
                     href="#how"
-                    className="flex-1 sm:flex-initial inline-flex items-center justify-center rounded-full bg-[#FFFFFF] border border-[#FFB15E] px-4 sm:px-6 py-2.5 sm:py-3.5 text-xs sm:text-sm font-semibold tracking-[0.01em] text-[#FF7A00] shadow-[0_4px_12px_-6px_rgba(255,122,0,0.18)] transition-[transform,background-color,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:bg-[#FFF8F0] hover:border-[#FF7A00] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FFFFFF]"
+                    className="inline-flex h-11 items-center justify-center whitespace-nowrap rounded-full border-2 border-[#2A1F17] px-5 text-[13px] font-bold text-[#2A1F17] transition-[transform,background-color,color] duration-200 hover:-translate-y-0.5 hover:bg-[#2A1F17] hover:text-[#FFF8F0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FFF8F0]"
                   >
                     How It Works
                   </a>
                 </div>
               </motion.div>
 
-              {/* Subtle mathematical scroll cue */}
+              {/* Scroll indicator */}
               <div className="flex justify-center">
                 <a
                   href="#how"
-                  aria-label="Scroll to How It Works"
-                  className="pointer-events-auto group inline-flex items-center gap-2.5 rounded-full bg-[#FFFFFF]/90 border border-[#D9D9D9] px-3.5 py-1 text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-[#4A382B] transition-colors duration-200 hover:border-[#FFB15E] hover:text-[#FF7A00] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00]"
+                  aria-label="Scroll to explore"
+                  className="pointer-events-auto group inline-flex items-center gap-2 rounded-full bg-[#FFF8F0]/95 border border-[#E8DFD5] px-4 py-1.5 text-[11px] font-bold tracking-[0.06em] text-[#4A382B] shadow-[0_4px_14px_-6px_rgba(42,31,23,0.18)] transition-colors duration-200 hover:border-[#FFB15E] hover:text-[#FF7A00] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00]"
                 >
-                  <span>Scroll · Δy</span>
-                  <span
+                  <span>Scroll to explore</span>
+                  <motion.span
                     aria-hidden="true"
-                    className="relative inline-flex h-4 w-2.5 items-start justify-center overflow-hidden"
+                    animate={prefersReducedMotion ? undefined : { y: [0, 4, 0] }}
+                    transition={
+                      prefersReducedMotion
+                        ? undefined
+                        : { duration: 1.8, repeat: Infinity, ease: 'easeInOut' }
+                    }
+                    className="text-[#FF7A00] font-extrabold"
                   >
-                    <span className="h-full w-px bg-[#FFB15E]/60" />
-                    <motion.span
-                      animate={prefersReducedMotion ? undefined : { y: [0, 10, 0] }}
-                      transition={
-                        prefersReducedMotion
-                          ? undefined
-                          : { duration: 2.2, repeat: Infinity, ease: 'easeInOut' }
-                      }
-                      className="absolute top-0 h-1.5 w-1.5 rounded-full bg-[#FF7A00]"
-                    />
-                  </span>
+                    ↓
+                  </motion.span>
                 </a>
               </div>
             </motion.div>
           </section>
         </div>
+
+        {/* Accessible Mobile/Portrait Math Concepts Drawer */}
+        {conceptsOpen && (
+          <section
+            id="classroom-math-concepts"
+            aria-label="Classroom mathematical concepts"
+            className="pointer-events-auto fixed right-4 sm:right-6 top-16 sm:top-20 z-50 w-[min(340px,calc(100vw-2rem))] rounded-2xl border border-[#FFB15E] bg-[#FFFFFF] p-4 shadow-[0_18px_40px_-14px_rgba(42,31,23,0.24)]"
+          >
+            <div className="flex items-center justify-between pb-2.5 border-b border-[#EAEAEA]">
+              <span className="text-xs font-extrabold uppercase tracking-[0.12em] text-[#FF7A00]">
+                Board Math Concepts
+              </span>
+              <button
+                type="button"
+                onClick={() => setConceptsOpen(false)}
+                aria-label="Close math concepts"
+                className="rounded-full px-2 py-0.5 text-xs font-bold text-[#5C4738] hover:bg-[#FFF8F0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00]"
+              >
+                ✕
+              </button>
+            </div>
+            <ul className="mt-2.5 max-h-[280px] overflow-y-auto space-y-2 pr-1">
+              {NOTICE_CONCEPTS.map((c) => (
+                <li
+                  key={c.id}
+                  className="rounded-xl border border-[#EFE6DC] bg-[#FFF8F0] p-2.5"
+                >
+                  <div className="text-[11px] font-extrabold text-[#E86500]">
+                    {c.title}
+                  </div>
+                  <div className="mt-1 font-mono text-xs font-bold text-[#2A1F17]">
+                    {c.formula} ·{' '}
+                    <span className="text-[#FF7A00]">{c.secondaryFormula}</span>
+                  </div>
+                  <p className="mt-1 text-[11px] leading-snug text-[#4A382B]">
+                    {c.annotation}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {/* Accessible 3D Bookshelf Course Drawer & Selection Dialog (outside sticky hero so z-50 sits above SashaStage) */}
+        {shelfOpen && (
+          <nav
+            id="classroom-course-shelf"
+            aria-label="Classroom bookshelf courses"
+            className="pointer-events-auto fixed right-4 sm:right-6 top-16 sm:top-20 z-50 w-[min(320px,calc(100vw-2rem))] rounded-2xl border border-[#FFB15E] bg-[#FFFFFF] p-4 shadow-[0_18px_40px_-14px_rgba(42,31,23,0.24)]"
+          >
+            <div className="flex items-center justify-between pb-2.5 border-b border-[#EAEAEA]">
+              <span className="text-xs font-extrabold uppercase tracking-[0.12em] text-[#FF7A00]">
+                Classroom Bookshelf
+              </span>
+              <button
+                type="button"
+                onClick={() => setShelfOpen(false)}
+                aria-label="Close course bookshelf"
+                className="rounded-full px-2 py-0.5 text-xs font-bold text-[#5C4738] hover:bg-[#FFF8F0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00]"
+              >
+                ✕
+              </button>
+            </div>
+            <ul className="mt-2.5 max-h-[260px] overflow-y-auto space-y-1.5 pr-1">
+              {COURSE_CATALOG.map((course) => (
+                <li key={course.id}>
+                  <button
+                    type="button"
+                    onFocus={() => setFocusedCourseId(course.id)}
+                    onBlur={() =>
+                      setFocusedCourseId((prev) => (prev === course.id ? null : prev))
+                    }
+                    onMouseEnter={() => setFocusedCourseId(course.id)}
+                    onMouseLeave={() =>
+                      setFocusedCourseId((prev) => (prev === course.id ? null : prev))
+                    }
+                    onClick={() => {
+                      setSelectedCourse(course);
+                      setNavigatingCourseId(null);
+                      setFocusedCourseId(null);
+                      setShelfOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between gap-2 rounded-xl border border-transparent px-2.5 py-2 text-left text-xs transition-colors hover:border-[#FFB15E]/60 hover:bg-[#FFF8F0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00]"
+                  >
+                    <span className="font-bold text-[#2A1F17]">{course.title}</span>
+                    <span className="shrink-0 text-[11px] font-semibold text-[#E86500]">
+                      {course.category}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        )}
+
+        {selectedCourse && (
+          <div
+            role="dialog"
+            aria-label={`Selected course: ${selectedCourse.title}`}
+            className="pointer-events-auto fixed right-6 top-36 sm:top-28 z-50 w-[min(340px,calc(100vw-3rem))] rounded-2xl border border-[#FF7A00]/70 bg-[#FFFFFF] p-4 shadow-[0_18px_40px_-14px_rgba(255,122,0,0.28)]"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <span className="inline-block rounded-full bg-[#FFF8F0] border border-[#FFB15E] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.12em] text-[#E86500]">
+                  {selectedCourse.category}
+                </span>
+                <h2 className="mt-2 text-base font-extrabold text-[#2A1F17]">
+                  {selectedCourse.title}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCourse(null);
+                  setNavigatingCourseId(null);
+                }}
+                aria-label="Close course preview"
+                className="rounded-full px-2 py-0.5 text-xs font-bold text-[#5C4738] hover:bg-[#FFF8F0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00]"
+              >
+                ✕
+              </button>
+            </div>
+
+            {selectedCourse.available && selectedCourse.href ? (
+              <div className="mt-3 flex flex-col gap-2.5">
+                <p className="text-[11px] text-[#5C4738] break-all">
+                  {selectedCourse.href}
+                </p>
+                <a
+                  href={selectedCourse.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setNavigatingCourseId(selectedCourse.id)}
+                  className="inline-flex items-center justify-center gap-2 rounded-full bg-[#FF7A00] px-4 py-2 text-xs font-bold text-[#FFFFFF] hover:bg-[#E86500] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00] focus-visible:ring-offset-2 transition-colors"
+                >
+                  <span>Open Course</span>
+                  <ArrowRightIcon width={14} height={14} />
+                </a>
+              </div>
+            ) : (
+              <p className="mt-3 rounded-lg border border-[#D9D9D9] bg-[#FFF8F0] px-3 py-2 text-xs font-semibold text-[#5C4738]">
+                Course route is currently unavailable.
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Accessible Expanded Classroom Calendar & Timetable Modal */}
+        {calendarOpen && (
+          <div
+            id="classroom-calendar-dialog"
+            role="dialog"
+            aria-modal="false"
+            aria-label="Classroom Calendar and Timetable"
+            className="fixed right-4 sm:right-6 top-[124px] z-40 w-[340px] sm:w-[400px] max-w-[calc(100vw-2rem)] rounded-2xl bg-[#FFFFFF] border border-[#FFB15E] p-4 shadow-[0_24px_54px_-18px_rgba(42,31,23,0.28)]"
+          >
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#EFE8DF]">
+              <div className="flex items-center gap-1.5 rounded-xl bg-[#FFF8F0] p-1 border border-[#FFB15E]/60">
+                <button
+                  type="button"
+                  onClick={() => calendarControlsRef.current?.setView('calendar')}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors ${
+                    calendarState.view === 'calendar'
+                      ? 'bg-[#FF7A00] text-[#FFFFFF]'
+                      : 'text-[#3D2E22] hover:text-[#FF7A00]'
+                  }`}
+                >
+                  Calendar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => calendarControlsRef.current?.setView('timetable')}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors ${
+                    calendarState.view === 'timetable'
+                      ? 'bg-[#FF7A00] text-[#FFFFFF]'
+                      : 'text-[#3D2E22] hover:text-[#FF7A00]'
+                  }`}
+                >
+                  Timetable
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCalendarOpen(false)}
+                aria-label="Close classroom calendar"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[#D9D9D9] text-xs font-bold text-[#5C4738] hover:border-[#FF7A00] hover:text-[#FF7A00]"
+              >
+                ✕
+              </button>
+            </div>
+
+            {calendarState.view === 'calendar' ? (
+              <div className="mt-3">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-sm font-extrabold text-[#2A1F17]">
+                    {new Date(calendarState.year, calendarState.month, 1).toLocaleString(
+                      'en-US',
+                      { month: 'long', year: 'numeric' },
+                    )}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => calendarControlsRef.current?.prevMonth()}
+                      aria-label="Previous month"
+                      className="h-7 w-7 rounded-lg border border-[#D9D9D9] text-sm font-bold text-[#2A1F17] hover:border-[#FF7A00] hover:text-[#FF7A00]"
+                    >
+                      ‹
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => calendarControlsRef.current?.nextMonth()}
+                      aria-label="Next month"
+                      className="h-7 w-7 rounded-lg border border-[#D9D9D9] text-sm font-bold text-[#2A1F17] hover:border-[#FF7A00] hover:text-[#FF7A00]"
+                    >
+                      ›
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-[#5C4738] mb-1">
+                  {['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'].map((d) => (
+                    <span key={d}>{d}</span>
+                  ))}
+                </div>
+                <div className="grid grid-cols-7 gap-1 text-center text-xs font-bold">
+                  {Array.from({ length: 42 }, (_, idx) => {
+                    const firstDay = new Date(
+                      calendarState.year,
+                      calendarState.month,
+                      1,
+                    ).getDay();
+                    const daysInMonth = new Date(
+                      calendarState.year,
+                      calendarState.month + 1,
+                      0,
+                    ).getDate();
+                    const day = idx - firstDay + 1;
+                    const inMonth = day >= 1 && day <= daysInMonth;
+                    const isHighlight =
+                      inMonth &&
+                      calendarState.year === 2026 &&
+                      calendarState.month === 11 &&
+                      day === 30;
+                    return (
+                      <span
+                        key={idx}
+                        className={`py-1.5 rounded-md border ${
+                          isHighlight
+                            ? 'bg-[#FF7A00] border-[#E86500] text-[#FFFFFF]'
+                            : inMonth
+                              ? 'bg-[#FFFFFF] border-[#E2E8F0] text-[#1C1917]'
+                              : 'bg-[#F8FAFC] border-transparent text-transparent'
+                        }`}
+                      >
+                        {inMonth ? day : '.'}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div className="mt-3 rounded-xl border border-[#E2E8F0] bg-[#FFF8F0]/60 p-4 text-center">
+                <div className="grid grid-cols-5 gap-1 text-[10px] font-bold text-[#5C4738] pb-2 border-b border-[#E2E8F0] mb-3">
+                  {['MON', 'TUE', 'WED', 'THU', 'FRI'].map((d) => (
+                    <span key={d}>{d}</span>
+                  ))}
+                </div>
+                <p className="text-sm font-extrabold text-[#2A1F17]">
+                  No scheduled sessions yet
+                </p>
+                <p className="mt-1 text-xs text-[#5C4738]">
+                  Your upcoming lessons and study blocks will appear here.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* ---- Lower Editorial Sections (Continuous Scroll-Driven Environment) ---- */}
         <div ref={mainWrapRef} className="relative bg-[#FFF8F0]">
@@ -411,10 +758,10 @@ export default function LandingPage({ onGetStarted }: LandingPageProps) {
             style={
               prefersReducedMotion ? undefined : { opacity: sectionOpacity, y: sectionY }
             }
-            className="relative z-10 mx-auto w-full max-w-[1200px] px-6 py-14 sm:py-20 space-y-16 sm:space-y-20"
+            className="relative z-10 mx-auto w-full max-w-[1200px] px-4 sm:px-6 py-12 sm:py-20 space-y-14 sm:space-y-20"
           >
             {/* How It Works */}
-            <section id="how">
+            <section id="how" className="scroll-mt-24">
               <MathematicalDivider
                 index="01"
                 coordinate="f(x)"
@@ -483,6 +830,7 @@ export default function LandingPage({ onGetStarted }: LandingPageProps) {
             <motion.section
               ref={topicsRef}
               id="topics"
+              className="scroll-mt-24"
               style={
                 prefersReducedMotion ? undefined : { opacity: topicsOpacity, y: topicsY }
               }
@@ -507,7 +855,7 @@ export default function LandingPage({ onGetStarted }: LandingPageProps) {
                   </p>
                 </div>
 
-                <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
                   {TOPICS.map(({ name, symbol }, i) => (
                     <motion.button
                       key={name}
@@ -522,7 +870,7 @@ export default function LandingPage({ onGetStarted }: LandingPageProps) {
                         delay: i * 0.03,
                         ease: EASE_OUT_EXPO,
                       }}
-                      className="group relative h-full flex flex-col justify-between overflow-hidden rounded-xl bg-gradient-to-b from-[#FFFFFF] to-[#FFFDF9] border border-[#D9D9D9] ring-1 ring-inset ring-[#FFF8F0] px-3.5 sm:px-4 py-3.5 sm:py-4 text-left text-sm font-bold text-[#3D2E22] shadow-[0_8px_20px_-16px_rgba(232,101,0,0.22)] transition-[border-color,color,box-shadow] duration-200 hover:border-[#FF7A00] hover:text-[#FF7A00] hover:shadow-[0_12px_24px_-14px_rgba(255,122,0,0.3)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FFF8F0]"
+                      className="group relative min-w-0 h-full flex flex-col justify-between overflow-hidden rounded-xl bg-gradient-to-b from-[#FFFFFF] to-[#FFFDF9] border border-[#D9D9D9] ring-1 ring-inset ring-[#FFF8F0] px-3 sm:px-4 py-3 sm:py-4 text-left text-[13px] sm:text-sm font-bold text-[#3D2E22] break-words shadow-[0_8px_20px_-16px_rgba(232,101,0,0.22)] transition-[border-color,color,box-shadow] duration-200 hover:border-[#FF7A00] hover:text-[#FF7A00] hover:shadow-[0_12px_24px_-14px_rgba(255,122,0,0.3)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FFF8F0]"
                     >
                       <span
                         aria-hidden="true"
@@ -545,6 +893,7 @@ export default function LandingPage({ onGetStarted }: LandingPageProps) {
             <motion.section
               ref={aboutRef}
               id="about"
+              className="scroll-mt-24"
               style={
                 prefersReducedMotion ? undefined : { opacity: aboutOpacity, y: aboutY }
               }
@@ -555,7 +904,7 @@ export default function LandingPage({ onGetStarted }: LandingPageProps) {
                 progress={aboutScroll}
                 reducedMotion={prefersReducedMotion}
               />
-              <div className="relative rounded-3xl bg-[#FFFFFF] border border-[#FFB15E]/80 p-8 sm:p-14 shadow-[0_18px_42px_-24px_rgba(255,122,0,0.32)] flex flex-col items-center text-center overflow-hidden">
+              <div className="relative rounded-3xl bg-[#FFFFFF] border border-[#FFB15E]/80 p-6 sm:p-14 shadow-[0_18px_42px_-24px_rgba(255,122,0,0.32)] flex flex-col items-center text-center overflow-hidden">
                 <ArchitecturalCornerBrackets size={14} colorClass="border-[#FF7A00]/65" />
                 {/* Subtle golden-ratio concentric rings echoing classroom circular diagrams */}
                 <svg

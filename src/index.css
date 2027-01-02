@@ -640,6 +640,15 @@ body {
   color: var(--lws-ink);
   white-space: nowrap; /* never wrap — the lockup stays on one line */
 }
+@media (max-width: 480px) {
+  .lws-auth {
+    padding: calc(var(--lws-header-h) + var(--lws-space-4)) var(--lws-space-4)
+      var(--lws-space-5);
+  }
+  .lws-auth-card {
+    padding: var(--lws-space-5) var(--lws-space-4);
+  }
+}
 @media (min-width: 640px) {
   .lws-brand-word {
     font-size: 17px;
@@ -650,38 +659,7 @@ body {
   color: var(--lws-orange-600);
 }
 
-/* Section nav — pill links, 36px tall to match every other header control. */
-.lws-site-nav {
-  display: none;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border-radius: var(--lws-radius-pill);
-  background: rgba(15, 23, 42, 0.05);
-}
-.lws-site-nav-link {
-  display: inline-flex;
-  align-items: center;
-  height: 30px;
-  padding: 0 16px;
-  font-size: 13.5px;
-  font-weight: 600;
-  line-height: 1;
-  color: var(--lws-ink-700);
-  text-decoration: none;
-  border-radius: var(--lws-radius-pill);
-  transition:
-    color var(--lws-dur-fast) var(--lws-ease),
-    background-color var(--lws-dur-fast) var(--lws-ease);
-}
-.lws-site-nav-link:hover {
-  color: var(--lws-ink);
-  background: rgba(255, 255, 255, 0.95);
-  box-shadow: var(--lws-shadow-1);
-}
-/* Centre cell — always present as a real element (a display:none nav would
-   drop out of grid flow and the actions would auto-place into the middle
-   column). The nav pill lives inside it and hides itself below lg. */
+/* Centre cell — keeps auth/app actions pinned right. */
 .lws-header-navcell {
   justify-self: center;
   display: flex;
@@ -693,54 +671,6 @@ body {
   display: inline-flex;
   align-items: center;
   gap: var(--lws-space-2);
-}
-
-.lws-site-menubtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border: 1px solid var(--lws-line-strong);
-  background: var(--lws-surface);
-  color: var(--lws-ink-700);
-  border-radius: var(--lws-radius-md);
-  cursor: pointer;
-  transition:
-    background-color var(--lws-dur-fast) var(--lws-ease),
-    color var(--lws-dur-fast) var(--lws-ease);
-}
-.lws-site-menubtn:hover {
-  background: var(--lws-surface-muted);
-}
-.lws-site-mobile-nav {
-  display: flex;
-  flex-direction: column;
-  background: var(--lws-surface);
-  border-top: 1px solid var(--lws-line);
-  padding: var(--lws-space-2) var(--lws-space-5) var(--lws-space-4);
-  box-shadow: var(--lws-shadow-2);
-  animation: lwsRise 0.2s var(--lws-ease);
-}
-.lws-site-mobile-link {
-  padding: 14px var(--lws-space-3);
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--lws-ink-700);
-  text-decoration: none;
-  border-radius: var(--lws-radius-md);
-  transition: background-color var(--lws-dur-fast) var(--lws-ease);
-}
-.lws-site-mobile-link:hover {
-  background: var(--lws-surface-muted);
-}
-@media (min-width: 1024px) {
-  .lws-site-nav {
-    display: inline-flex;
-  }
-  .lws-site-menubtn {
-    display: none;
-  }
 }
 
 /* --------------------------------------------------------------------------
@@ -1356,6 +1286,15 @@ body {
     transform: translateY(-12vh);
   }
 }
+@media (max-width: 480px) {
+  .lws-auth {
+    padding: calc(var(--lws-header-h) + var(--lws-space-4)) var(--lws-space-4)
+      var(--lws-space-5);
+  }
+  .lws-auth-card {
+    padding: var(--lws-space-5) var(--lws-space-4);
+  }
+}
 @media (min-width: 640px) {
   .lws-how-grid {
     grid-template-columns: repeat(3, 1fr);
@@ -1441,6 +1380,15 @@ body {
 }
 .lws-auth-footer a:hover {
   text-decoration: underline;
+}
+@media (max-width: 480px) {
+  .lws-auth {
+    padding: calc(var(--lws-header-h) + var(--lws-space-4)) var(--lws-space-4)
+      var(--lws-space-5);
+  }
+  .lws-auth-card {
+    padding: var(--lws-space-5) var(--lws-space-4);
+  }
 }
 @media (min-width: 640px) {
   .lws-auth-anchor {
@@ -1546,7 +1494,7 @@ body {
     border-right: none;
     height: calc(100vh - var(--lws-header-h));
     height: calc(100dvh - var(--lws-header-h));
-    min-height: 480px;
+    min-height: 360px;
   }
 }
 
@@ -4764,35 +4712,4 @@ fieldset[disabled] .lws-quiz-opt {
 
 .lws-marketing-shell:has(.lws-landing-classroom) {
   background: var(--color-bg);
-}
-
-.lws-marketing-shell:has(.lws-landing-classroom) .lws-header {
-  background: rgba(255, 255, 255, 0.92);
-  border-bottom: 1px solid var(--color-neutral);
-}
-
-.lws-marketing-shell:has(.lws-landing-classroom) .lws-brand-word {
-  color: #3d2e22;
-}
-
-.lws-marketing-shell:has(.lws-landing-classroom) .lws-brand-word em {
-  color: var(--color-primary);
-}
-
-.lws-marketing-shell:has(.lws-landing-classroom) .lws-site-nav-link {
-  color: #5c4738;
-}
-
-.lws-marketing-shell:has(.lws-landing-classroom) .lws-site-nav-link:hover {
-  color: var(--color-primary);
-  background: var(--color-bg);
-}
-
-.lws-marketing-shell:has(.lws-landing-classroom) .lws-header-menu-btn {
-  color: #3d2e22;
-}
-
-.lws-marketing-shell:has(.lws-landing-classroom) .lws-header-drawer {
-  background: var(--color-white);
-  border-bottom: 1px solid var(--color-neutral);
 }

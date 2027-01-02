@@ -134,6 +134,7 @@ export async function addMessage(args: {
 export async function getSessionMessages(
   userId: number,
   sessionId: number,
+  limit = 200,
 ): Promise<
   Array<{ role: 'user' | 'model'; text: string; imageBase64: string | null; createdAt: string }>
 > {
@@ -141,8 +142,9 @@ export async function getSessionMessages(
     `SELECT role, text, image_base64 AS "imageBase64", created_at AS "createdAt"
        FROM learn_chat_history
       WHERE session_id = $1 AND user_id = $2
-      ORDER BY created_at ASC`,
-    [sessionId, userId],
+      ORDER BY created_at ASC
+      LIMIT $3`,
+    [sessionId, userId, limit],
   );
   return rows;
 }

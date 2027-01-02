@@ -28,8 +28,14 @@ export function useReducedMotion(): boolean {
 
 /** Wraps a round's question content so it slides/fades in once per round.
  *  Callers pass `key={round}` so each new round replays the entrance. */
-export function QuestionIn({ children }: { children: ReactNode }) {
-  return <div className="lws-qin">{children}</div>;
+export function QuestionIn({
+  children,
+  className = '',
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return <div className={`lws-qin ${className}`}>{children}</div>;
 }
 
 /** Animated tick — SVG stroke draws itself once. */
@@ -85,17 +91,19 @@ export function AnswerFeedback({
   ok,
   title,
   text,
+  children,
 }: {
   ok: boolean;
-  title: string;
+  title?: string;
   text?: string;
+  children?: ReactNode;
 }) {
   return (
     <p
       className={`lws-game-feedback ${ok ? 'ok' : 'no'} lws-anim-feedback`}
       role="status"
     >
-      {ok ? <CheckMark /> : <CrossMark />} {title}
+      {ok ? <CheckMark /> : <CrossMark />} {title ?? children}
       {text && <span className="lws-feedback-why">{text}</span>}
     </p>
   );

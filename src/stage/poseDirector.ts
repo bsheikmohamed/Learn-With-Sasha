@@ -82,7 +82,7 @@ const AMPLITUDE_FLOOR = 0.02;
 export function pose(input: PoseInput, metrics: ModelMetrics): TargetPose {
   const anchor = input.anchor ?? FALLBACK_ANCHOR;
   const t = input.elapsed;
-  const still = input.reducedMotion;
+  const still = input.reducedMotion || input.frozen === true;
 
   // --- base ---------------------------------------------------------------
   // A gentle scale pulse reads as "alive" without moving the silhouette.
@@ -100,8 +100,10 @@ export function pose(input: PoseInput, metrics: ModelMetrics): TargetPose {
 
   if (!still) {
     // --- idle -------------------------------------------------------------
-    y += Math.sin(t * 0.9) * 0.04; // breathe — slow, deep
-    rotY += Math.sin(t * 0.35) * 0.05; // sway — lazy
+    y += Math.sin(t * 0.9) * 0.018; // grounded breathing — subtle, stable
+    rotY += Math.sin(t * 0.35) * 0.048 + Math.sin(t * 0.72) * 0.014; // gentle teaching sway
+    rotZ += Math.sin(t * 0.45) * 0.016; // subtle shoulder/head tilt
+    rotX += Math.sin(t * 0.65) * 0.014; // subtle nodding cadence
     rotY += input.pointer.x * 0.18; // pointer yaw
     rotX += input.pointer.y * 0.04; // whisper of pointer pitch
 

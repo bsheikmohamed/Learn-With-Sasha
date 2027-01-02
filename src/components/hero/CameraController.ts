@@ -4,7 +4,7 @@
  * Professionally composed perspective prioritizing:
  *   1. Main Educational Board (clearly readable, uncropped)
  *   2. Original Sasha 3D model (center, unobstructed)
- *   3. Notice Board (right-side framing on desktop/laptop/landscape tablet)
+ *   3. Left-side Notice Board + Right-side Wall Logo framing on desktop/laptop/tablet
  *   4. Desk & Bench (right-foreground depth without obscuring Sasha)
  *   5. Mathematical walls, floor geometry, and coffered ceiling
  *
@@ -24,35 +24,35 @@ export interface CameraConfig {
 
 export function getCameraConfig(tier: ViewportTier, aspect = 16 / 9): CameraConfig {
   if (tier === 'desktop') {
-    const isLaptop = aspect < 1.55;
+    const isLaptop = aspect < 1.65;
     return {
-      fov: isLaptop ? 46 : 44,
-      basePos: new THREE.Vector3(0, 1.32, isLaptop ? 7.9 : 7.65),
+      fov: isLaptop ? 50 : 48,
+      basePos: new THREE.Vector3(0, 1.48, isLaptop ? 8.65 : 8.35),
       lookAt: new THREE.Vector3(0, 0.88, -2.0),
-      parallaxX: 0.28,
-      parallaxY: 0.16,
+      parallaxX: 0.26,
+      parallaxY: 0.15,
     };
   }
 
   if (tier === 'tablet') {
-    const portraitBoost = aspect < 1.0 ? Math.min(8, (1.0 - aspect) * 14) : 0;
+    const portraitBoost = aspect < 1.15 ? Math.min(10, (1.15 - aspect) * 24) : 0;
     return {
-      fov: 48 + portraitBoost,
-      basePos: new THREE.Vector3(0, 1.34, 8.45),
+      fov: 50 + portraitBoost,
+      basePos: new THREE.Vector3(0, 1.42, aspect < 1.0 ? 10.2 : 9.2),
       lookAt: new THREE.Vector3(0, 0.86, -2.0),
-      parallaxX: 0.18,
-      parallaxY: 0.11,
+      parallaxX: 0.16,
+      parallaxY: 0.1,
     };
   }
 
-  // Mobile: ensure the Main Board (±3.16) + margins remain uncropped on narrow screens
-  const narrowBoost = aspect < 0.65 ? Math.min(14, (0.65 - aspect) * 36) : 0;
+  // Mobile: ensure the Main Board (±3.64) + framing oak beams stay uncropped on narrow screens
+  const narrowBoost = aspect < 0.65 ? Math.min(12, (0.65 - aspect) * 32) : 0;
   return {
-    fov: 52 + narrowBoost,
-    basePos: new THREE.Vector3(0, 1.28, 10.1),
+    fov: 54 + narrowBoost,
+    basePos: new THREE.Vector3(0, 1.34, 10.4),
     lookAt: new THREE.Vector3(0, 0.84, -2.0),
-    parallaxX: 0.12,
-    parallaxY: 0.08,
+    parallaxX: 0.1,
+    parallaxY: 0.07,
   };
 }
 
@@ -105,7 +105,7 @@ export class CameraController {
     }
 
     // Frame-rate-independent exponential damping
-    const damp = 1 - Math.exp(-3.2 * dt);
+    const damp = 1 - Math.exp(-3.8 * dt);
     this.currentX += (pointerX - this.currentX) * damp;
     this.currentY += (pointerY - this.currentY) * damp;
 

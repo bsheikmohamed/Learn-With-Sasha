@@ -64,8 +64,14 @@ interface GamificationContextValue {
     score: number;
     total: number;
     gameId?: string;
+    category?: string;
+    difficulty?: number;
+    pointsScore?: number;
+    maxCombo?: number;
+    hintsUsed?: number;
+    durationSec?: number;
     label?: string;
-  }) => Promise<void>;
+  }) => Promise<AwardResult | null>;
   /** Refresh after a server-side award (e.g. a generated lesson). */
   refresh: () => Promise<void>;
   /** Reward shop: unlock + equip. */
@@ -133,14 +139,22 @@ export function GamificationProvider({ children }: { children: React.ReactNode }
           score: args.score,
           total: args.total,
           gameId: args.gameId,
+          category: args.category,
+          difficulty: args.difficulty,
+          pointsScore: args.pointsScore,
+          maxCombo: args.maxCombo,
+          hintsUsed: args.hintsUsed,
+          durationSec: args.durationSec,
         });
         setProfile(p);
         enqueue(celebrationsFor(result, args.label ?? 'Nice work'));
         // Sasha reacts to the win.
         setMood('celebrate');
         window.setTimeout(() => setMood('idle'), 1400);
+        return result;
       } catch {
         /* awards are best-effort — never block the learning flow */
+        return null;
       }
     },
     [enqueue, setMood],

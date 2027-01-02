@@ -14,6 +14,7 @@
  * Does NOT modify Sasha, boards, desk, or bench.
  */
 import * as THREE from 'three';
+import { CLASSROOM_LAYOUT } from './classroomLayout';
 
 export interface ClassroomEnvHandle {
   group: THREE.Group;
@@ -27,7 +28,7 @@ export interface ClassroomEnvHandle {
  * inside its physical 3D frame without crossing pilasters, transoms, or boards.
  */
 function createMathematicalWallTexture(
-  variant: 'rear' | 'left' | 'right',
+  _variant: 'rear' | 'left' | 'right',
 ): THREE.CanvasTexture {
   const w = 2048;
   const h = 1024;
@@ -76,286 +77,8 @@ function createMathematicalWallTexture(
       }
     }
 
-    // ── LARGE DETAIL: Exact 3D-Aligned Architectural Bay & Nested Panels ───
-    // Rear bays: x=[-6.50..-3.94] & [3.94..6.50], y=[0.65..4.15] -> y_px=[158..685]
-    // Right rear transom at y=2.58 -> y_px=394; Side transoms at y=2.85 -> y_px=354
-    const sideBayBoxes: Array<[number, number, number, number]> =
-      variant === 'left'
-        ? [
-            [10, 158, 412, 527],
-            [543, 158, 416, 527],
-            [1089, 158, 416, 527],
-          ]
-        : [
-            [543, 158, 416, 527],
-            [1089, 158, 416, 527],
-            [1626, 158, 412, 527],
-          ];
-
-    const drawNestedPanel = (bx: number, by: number, bw: number, bh: number) => {
-      ctx.fillStyle = 'rgba(255, 248, 240, 0.65)';
-      ctx.fillRect(bx, by, bw, bh);
-      ctx.strokeStyle = '#CFC8BE';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(bx, by, bw, bh);
-      ctx.strokeStyle = 'rgba(255, 122, 0, 0.34)';
-      ctx.lineWidth = 1.6;
-      ctx.strokeRect(bx + 14, by + 14, bw - 28, bh - 28);
-
-      ctx.strokeStyle = 'rgba(232, 101, 0, 0.45)';
-      ctx.lineWidth = 1.5;
-      for (const [cx, cy] of [
-        [bx + 14, by + 14],
-        [bx + bw - 14, by + 14],
-        [bx + 14, by + bh - 14],
-        [bx + bw - 14, by + bh - 14],
-      ]) {
-        ctx.beginPath();
-        ctx.moveTo(cx - 8, cy);
-        ctx.lineTo(cx + 8, cy);
-        ctx.moveTo(cx, cy - 8);
-        ctx.lineTo(cx, cy + 8);
-        ctx.stroke();
-      }
-    };
-
-    if (variant === 'rear') {
-      // Left tall bay, right upper poster bay (above NoticeBoard transom y_px=394), and upper frieze
-      drawNestedPanel(73, 158, 375, 527);
-      drawNestedPanel(1600, 158, 375, 236);
-      drawNestedPanel(548, 48, 952, 195);
-    } else {
-      // Side walls: two nested compartments per bay split cleanly at transom y_px=354
-      for (const [bx, , bw] of sideBayBoxes) {
-        drawNestedPanel(bx, 158, bw, 196);
-        drawNestedPanel(bx, 354, bw, 331);
-      }
-    }
-
-    const drawVectorBasis = (vx: number, vy: number, len: number) => {
-      // 8. Fine Vector Markings (î, ĵ, v⃗ = xî + yĵ)
-      ctx.save();
-      ctx.strokeStyle = 'rgba(130, 118, 106, 0.65)';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(vx, vy);
-      ctx.lineTo(vx + len, vy);
-      ctx.moveTo(vx, vy);
-      ctx.lineTo(vx, vy - len);
-      ctx.stroke();
-
-      // Resultant vector v⃗
-      ctx.strokeStyle = 'rgba(232, 101, 0, 0.72)';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(vx, vy);
-      ctx.lineTo(vx + len * 0.82, vy - len * 0.68);
-      ctx.stroke();
-      // Arrowhead
-      ctx.beginPath();
-      ctx.moveTo(vx + len * 0.82, vy - len * 0.68);
-      ctx.lineTo(vx + len * 0.82 - 9, vy - len * 0.68 + 2);
-      ctx.lineTo(vx + len * 0.82 - 4, vy - len * 0.68 + 9);
-      ctx.closePath();
-      ctx.fillStyle = 'rgba(232, 101, 0, 0.72)';
-      ctx.fill();
-
-      ctx.fillStyle = 'rgba(92, 78, 66, 0.82)';
-      ctx.font = '700 13px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.textAlign = 'left';
-      ctx.fillText('v⃗ = (x, y) · ||v|| = √(x²+y²)', vx + 4, vy + 22);
-      ctx.restore();
-    };
-
-    // Helper for drawing individual mathematical modules cleanly
-    const drawCartesianTrig = (ox: number, oy: number, gw: number, gh: number) => {
-      // 1. Cartesian Coordinate Grid + 4. Trigonometric Curves
-      ctx.strokeStyle = 'rgba(130, 118, 106, 0.58)';
-      ctx.fillStyle = 'rgba(130, 118, 106, 0.65)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(ox, oy + gh * 0.5);
-      ctx.lineTo(ox + gw, oy + gh * 0.5);
-      ctx.moveTo(ox + gw * 0.5, oy);
-      ctx.lineTo(ox + gw * 0.5, oy + gh);
-      ctx.stroke();
-
-      // Axis arrowheads
-      ctx.beginPath();
-      ctx.moveTo(ox + gw + 5, oy + gh * 0.5);
-      ctx.lineTo(ox + gw - 4, oy + gh * 0.5 - 4);
-      ctx.lineTo(ox + gw - 4, oy + gh * 0.5 + 4);
-      ctx.closePath();
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(ox + gw * 0.5, oy - 5);
-      ctx.lineTo(ox + gw * 0.5 - 4, oy + 4);
-      ctx.lineTo(ox + gw * 0.5 + 4, oy + 4);
-      ctx.closePath();
-      ctx.fill();
-
-      // Sine wave (#FF7A00)
-      ctx.strokeStyle = 'rgba(255, 122, 0, 0.65)';
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      for (let i = 0; i <= 100; i++) {
-        const t = i / 100;
-        const px = ox + t * gw;
-        const py = oy + gh * 0.5 - Math.sin((t - 0.5) * Math.PI * 4) * (gh * 0.34);
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.stroke();
-
-      // Cosine wave (#FFB15E dashed)
-      ctx.strokeStyle = 'rgba(232, 101, 0, 0.45)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([6, 5]);
-      ctx.beginPath();
-      for (let i = 0; i <= 100; i++) {
-        const t = i / 100;
-        const px = ox + t * gw;
-        const py = oy + gh * 0.5 - Math.cos((t - 0.5) * Math.PI * 4) * (gh * 0.28);
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      ctx.fillStyle = 'rgba(74, 56, 43, 0.88)';
-      ctx.font = '700 16px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('y = sin(ωx)  ·  cos(ωx)', ox + 8, oy + 18);
-    };
-
-    const drawFibonacciFractal = (fx: number, fy: number, size: number) => {
-      // 2. Fibonacci Golden-Ratio Squares & Spiral + 7. Fractal Subdivisions
-      let s = size;
-      ctx.strokeStyle = 'rgba(255, 122, 0, 0.45)';
-      ctx.lineWidth = 2;
-      for (let k = 0; k < 5; k++) {
-        ctx.strokeRect(fx - s * 0.5, fy - s * 0.5, s, s);
-        // Nested fractal rotated diamond inside each golden step
-        ctx.save();
-        ctx.translate(fx, fy);
-        ctx.rotate(Math.PI * 0.25 * (k % 2));
-        ctx.strokeStyle = 'rgba(180, 174, 166, 0.55)';
-        ctx.lineWidth = 1.3;
-        const d = s * 0.707;
-        ctx.strokeRect(-d * 0.5, -d * 0.5, d, d);
-        ctx.restore();
-        s *= 0.618;
-      }
-      // True Golden logarithmic spiral r(θ) = r₀ · φ^(2θ/π) bounded within outermost square
-      const maxAngle = Math.PI * 3.0;
-      const phiGrowth = Math.log((1 + Math.sqrt(5)) / 2) / (Math.PI * 0.5);
-      const maxR = size * 0.45;
-      const r0 = maxR / Math.exp(phiGrowth * maxAngle);
-      ctx.strokeStyle = 'rgba(232, 101, 0, 0.65)';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      for (let a = 0; a <= maxAngle; a += 0.08) {
-        const rad = r0 * Math.exp(phiGrowth * a);
-        const px = fx + Math.cos(a) * rad;
-        const py = fy + Math.sin(a) * rad;
-        if (a === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.stroke();
-
-      ctx.fillStyle = 'rgba(74, 56, 43, 0.88)';
-      ctx.font = '700 16px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('φ = 1.61803 · 1, 1, 2, 3, 5, 8, 13', fx, fy + size * 0.5 + 24);
-    };
-
-    const drawPiCircleAndMatrix = (cx: number, cy: number, r: number) => {
-      // 3. Pi-Based Circular Diagram
-      ctx.strokeStyle = 'rgba(255, 122, 0, 0.5)';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(cx, cy, r * 0.62, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(180, 174, 166, 0.65)';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-
-      // Radial pi divisions (every π/4)
-      for (let k = 0; k < 8; k++) {
-        const a = (k * Math.PI) / 4;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
-        ctx.stroke();
-      }
-      ctx.fillStyle = '#D95800';
-      ctx.font = '700 17px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('C = 2πr  ·  A = πr²', cx, cy + r + 24);
-    };
-
-    const drawMatrixAndSequences = (mx: number, my: number) => {
-      // 6. Matrix Arrangement + 5. Algebraic Equation + 9. Symmetrical Sequence
-      ctx.fillStyle = 'rgba(58, 44, 34, 0.9)';
-      ctx.font = '700 16px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('M = [ a₁₁  a₁₂  a₁₃ ]  det(M) ≠ 0', mx, my);
-      ctx.fillText('    [ a₂₁  a₂₂  a₂₃ ]', mx, my + 24);
-      ctx.fillText('    [ a₃₁  a₃₂  a₃₃ ]', mx, my + 48);
-
-      ctx.fillStyle = '#D95800';
-      ctx.fillText('Pascal: 1 · 4 · 6 · 4 · 1', mx, my + 82);
-      ctx.fillStyle = 'rgba(74, 56, 43, 0.88)';
-      ctx.fillText('x² + y² = r²  |  ∇·E = ρ/ε₀', mx, my + 110);
-    };
-
-    if (variant === 'rear') {
-      // Left rear bay strictly inside [73..448, 158..685] with ~9% internal padding
-      drawCartesianTrig(106, 194, 308, 126);
-      drawFibonacciFractal(260, 412, 136);
-      drawMatrixAndSequences(106, 538);
-
-      // Right rear bay strictly inside upper compartment [1600..1975, 158..394]
-      drawPiCircleAndMatrix(1787, 258, 64);
-
-      // Upper center frieze between pilasters [548..1500, 48..243]
-      ctx.fillStyle = 'rgba(74, 56, 43, 0.88)';
-      ctx.font = '700 18px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(
-        '1  1  2  3  5  8  13  21  34  55  89  ·  φ = (1 + √5)/2  ·  π ≈ 3.14159',
-        1024,
-        112,
-      );
-      ctx.fillStyle = 'rgba(217, 88, 0, 0.88)';
-      ctx.fillText(
-        '∑ xⁿ / n! = eˣ   |   (a + b)² = a² + 2ab + b²   |   e^(iπ) + 1 = 0',
-        1024,
-        166,
-      );
-    } else {
-      // Side walls: each bay [bx, 158, bw, 527] is split by 3D transom at y_px=354
-      // into upper panel [174..336] and lower panel [372..668]
-      const [b0, b1, b2] = sideBayBoxes;
-
-      drawCartesianTrig(b0[0] + 32, 186, b0[2] - 64, 136);
-      drawMatrixAndSequences(b0[0] + 32, 405);
-      drawVectorBasis(b0[0] + 32, 626, 50);
-
-      drawPiCircleAndMatrix(b1[0] + b1[2] * 0.5, 244, 54);
-      drawFibonacciFractal(b1[0] + b1[2] * 0.5, 482, 150);
-
-      drawCartesianTrig(b2[0] + 32, 186, b2[2] - 64, 136);
-      drawMatrixAndSequences(b2[0] + 32, 405);
-      drawVectorBasis(b2[0] + 32, 626, 50);
-    }
+    // Walls carry no educational diagrams or concept illustrations.
+    // Side walls remain clean and uncluttered, preserving architectural panels only.
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -381,8 +104,8 @@ function createMathematicalFloorTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d');
 
   if (ctx) {
-    // Warm white architectural base
-    ctx.fillStyle = '#FFF9F2';
+    // Natural warm honey-oak classroom wood flooring (visually distinct from #FFFDF9 walls)
+    ctx.fillStyle = '#D9BC99';
     ctx.fillRect(0, 0, size, size);
 
     const cols = 10;
@@ -390,26 +113,66 @@ function createMathematicalFloorTexture(): THREE.CanvasTexture {
     const cellW = size / cols;
     const cellH = size / rows;
 
-    // 1. Matrix-based alternating surface variation + geometric tile subdivisions
+    // 1. Natural wood plank panels with subtle grain & tonal variation
+    const plankTones = ['#DEC29F', '#D4B48E', '#E3C8A8', '#CEAC84', '#D9BA95'];
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const x = c * cellW;
         const y = r * cellH;
         const parity = (r + c) % 2 === 0;
-        ctx.fillStyle = parity ? '#FFFDF9' : '#FFF6EC';
+        const tone = plankTones[(r * 3 + c * 5) % plankTones.length];
+        ctx.fillStyle = tone;
         ctx.fillRect(x, y, cellW, cellH);
 
-        // Tile border & recessed inner golden-ratio subdivision
-        ctx.strokeStyle = '#E0D9D0';
-        ctx.lineWidth = 2;
+        // Wood plank sub-boards (3 longitudinal planks per architectural tile)
+        const plankCount = 3;
+        const plankW = cellW / plankCount;
+        for (let p = 0; p < plankCount; p++) {
+          const px = x + p * plankW;
+          const subTone = ((r + c + p) % 3) - 1;
+          ctx.fillStyle =
+            subTone > 0
+              ? 'rgba(255, 244, 228, 0.14)'
+              : subTone < 0
+                ? 'rgba(130, 88, 48, 0.10)'
+                : 'rgba(180, 134, 86, 0.05)';
+          ctx.fillRect(px, y, plankW, cellH);
+
+          // Fine longitudinal wood grain fibers
+          ctx.strokeStyle = 'rgba(122, 82, 46, 0.13)';
+          ctx.lineWidth = 1;
+          for (let g = 1; g <= 5; g++) {
+            const gx = px + (g / 6) * plankW;
+            ctx.beginPath();
+            ctx.moveTo(gx, y);
+            ctx.bezierCurveTo(
+              gx + Math.sin(r + g) * 3,
+              y + cellH * 0.35,
+              gx - Math.cos(c + g) * 3,
+              y + cellH * 0.7,
+              gx,
+              y + cellH,
+            );
+            ctx.stroke();
+          }
+
+          // Subtle plank joint seam
+          ctx.strokeStyle = 'rgba(112, 74, 40, 0.22)';
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(px, y, plankW, cellH);
+        }
+
+        // Architectural tile border & subtle golden-ratio inlay
+        ctx.strokeStyle = 'rgba(104, 68, 36, 0.32)';
+        ctx.lineWidth = 2.2;
         ctx.strokeRect(x, y, cellW, cellH);
 
         const pad = cellW * 0.12;
-        ctx.strokeStyle = 'rgba(200, 194, 186, 0.55)';
-        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = 'rgba(255, 248, 240, 0.26)';
+        ctx.lineWidth = 1.1;
         ctx.strokeRect(x + pad, y + pad, cellW - pad * 2, cellH - pad * 2);
 
-        // Geometric tessellation diamond inside alternating tiles (restrained under furniture zone)
+        // Restrained geometric diamond inlay on alternating tiles
         const underFurniture = c >= 7 && r >= 5;
         if (parity && !underFurniture) {
           ctx.beginPath();
@@ -418,14 +181,14 @@ function createMathematicalFloorTexture(): THREE.CanvasTexture {
           ctx.lineTo(x + cellW * 0.5, y + cellH - pad);
           ctx.lineTo(x + pad, y + cellH * 0.5);
           ctx.closePath();
-          ctx.strokeStyle = 'rgba(255, 177, 94, 0.32)';
+          ctx.strokeStyle = 'rgba(232, 101, 0, 0.22)';
           ctx.lineWidth = 1.2;
           ctx.stroke();
         }
 
-        // Micro coordinate index engraving (row, col)
+        // Subtle coordinate index mark
         if (!underFurniture) {
-          ctx.fillStyle = 'rgba(155, 144, 132, 0.52)';
+          ctx.fillStyle = 'rgba(92, 62, 34, 0.42)';
           ctx.font = '600 13px ui-monospace, SFMono-Regular, Menlo, monospace';
           ctx.textAlign = 'left';
           ctx.fillText(`(${c - 5},${4 - r})`, x + pad + 6, y + pad + 18);
@@ -664,21 +427,21 @@ function createFloorRoughnessTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d');
 
   if (ctx) {
-    // Matte architectural stone/terrazzo roughness (196..236 => ~0.77..0.92)
-    ctx.fillStyle = 'rgb(212, 212, 212)';
+    // Satin-finished natural wood classroom flooring roughness (148..198 => ~0.58..0.78)
+    ctx.fillStyle = 'rgb(172, 172, 172)';
     ctx.fillRect(0, 0, size, size);
 
     for (let y = 0; y < size; y += 4) {
       for (let x = 0; x < size; x += 4) {
         const hash = ((x * 2654435761) ^ (y * 2246822519)) & 255;
-        const v = 196 + (hash % 38);
+        const v = 148 + (hash % 46);
         ctx.fillStyle = `rgb(${v},${v},${v})`;
         ctx.fillRect(x, y, 4, 4);
       }
     }
 
-    // Tile seam lines slightly rougher for subtle physical edge definition
-    ctx.strokeStyle = 'rgb(242, 242, 242)';
+    // Plank & tile seam lines slightly rougher for natural surface relief
+    ctx.strokeStyle = 'rgb(218, 218, 218)';
     ctx.lineWidth = 2;
     for (let i = 128; i < size; i += 128) {
       ctx.beginPath();
@@ -744,14 +507,16 @@ export function createClassroomEnvironment(): ClassroomEnvHandle {
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
 
-  const roomW = 14;
-  const roomH = 6.8;
-  const roomD = 12;
-  const floorY = -1.6;
-  const ceilingY = floorY + roomH; // 5.2
-  const rearZ = -5.2;
-  const centerZ = rearZ + roomD * 0.5; // 0.8
-  const midY = floorY + roomH * 0.5; // 1.8
+  const {
+    width: roomW,
+    height: roomH,
+    depth: roomD,
+    floorY,
+    ceilingY,
+    rearZ,
+    centerZ,
+    midY,
+  } = CLASSROOM_LAYOUT.room;
 
   // Shared Architectural Materials (calibrated PBR roughness & metalness)
   const wainscotMat = new THREE.MeshStandardMaterial({
@@ -809,10 +574,11 @@ export function createClassroomEnvironment(): ClassroomEnvHandle {
   const detailedFloorMat = new THREE.MeshStandardMaterial({
     map: floorTex,
     bumpMap: floorTex,
-    bumpScale: 0.011,
+    bumpScale: 0.014,
     roughnessMap: floorRoughnessTex,
-    roughness: 0.78,
-    metalness: 0.03,
+    roughness: 0.68,
+    metalness: 0.02,
+    envMapIntensity: 0.35,
   });
   const floorGeo = new THREE.PlaneGeometry(roomW, roomD);
   const floor = new THREE.Mesh(floorGeo, detailedFloorMat);
@@ -1104,41 +870,25 @@ export function createClassroomEnvironment(): ClassroomEnvHandle {
 
   // ── 3. LEVEL 3: Detailed Mathematical Classroom Walls ────────────────────
   const rearWallTex = createMathematicalWallTexture('rear');
-  const leftWallTex = createMathematicalWallTexture('left');
-  const rightWallTex = createMathematicalWallTexture('right');
+  const sideWallTex = createMathematicalWallTexture('left');
 
   const rearWallMat = new THREE.MeshStandardMaterial({
     map: rearWallTex,
     bumpMap: rearWallTex,
-    bumpScale: 0.011,
+    bumpScale: 0.013,
     roughnessMap: wallRoughnessTex,
-    roughness: 0.9,
-    metalness: 0.03,
+    roughness: 0.93,
+    metalness: 0.01,
   });
-  const leftWallMat = new THREE.MeshStandardMaterial({
-    map: leftWallTex,
-    bumpMap: leftWallTex,
-    bumpScale: 0.011,
+  const sideWallMat = new THREE.MeshStandardMaterial({
+    map: sideWallTex,
+    bumpMap: sideWallTex,
+    bumpScale: 0.013,
     roughnessMap: wallRoughnessTex,
-    roughness: 0.9,
-    metalness: 0.03,
+    roughness: 0.93,
+    metalness: 0.01,
   });
-  const rightWallMat = new THREE.MeshStandardMaterial({
-    map: rightWallTex,
-    bumpMap: rightWallTex,
-    bumpScale: 0.011,
-    roughnessMap: wallRoughnessTex,
-    roughness: 0.9,
-    metalness: 0.03,
-  });
-  disposables.push(
-    rearWallTex,
-    leftWallTex,
-    rightWallTex,
-    rearWallMat,
-    leftWallMat,
-    rightWallMat,
-  );
+  disposables.push(rearWallTex, sideWallTex, rearWallMat, sideWallMat);
 
   // Base wall planes with etched mathematical textures
   const rearGeo = new THREE.PlaneGeometry(roomW, roomH);
@@ -1149,17 +899,79 @@ export function createClassroomEnvironment(): ClassroomEnvHandle {
   disposables.push(rearGeo);
 
   const sideGeo = new THREE.PlaneGeometry(roomD, roomH);
-  const leftWall = new THREE.Mesh(sideGeo, leftWallMat);
+
+  // Left wall with genuine architectural window opening centered at world (-7, 1.95, -4.05)
+  // Local +X on leftWall (rotation.y = +PI/2) maps to (centerZ - worldZ)
+  const leftShape = new THREE.Shape();
+  leftShape.moveTo(-roomD * 0.5, -roomH * 0.5);
+  leftShape.lineTo(roomD * 0.5, -roomH * 0.5);
+  leftShape.lineTo(roomD * 0.5, roomH * 0.5);
+  leftShape.lineTo(-roomD * 0.5, roomH * 0.5);
+  leftShape.closePath();
+
+  const winHole = new THREE.Path();
+  const wx0 = centerZ - -3.15; // 3.95
+  const wx1 = centerZ - -4.95; // 5.75
+  const wy0 = 0.775 - midY; // -1.025
+  const wy1 = 3.125 - midY; // 1.325
+  winHole.moveTo(wx0, wy0);
+  winHole.lineTo(wx1, wy0);
+  winHole.lineTo(wx1, wy1);
+  winHole.lineTo(wx0, wy1);
+  winHole.closePath();
+  leftShape.holes.push(winHole);
+
+  const leftWallGeo = new THREE.ShapeGeometry(leftShape);
+  const uvAttr = leftWallGeo.attributes.uv;
+  const posAttr = leftWallGeo.attributes.position;
+  for (let i = 0; i < posAttr.count; i++) {
+    const lx = posAttr.getX(i);
+    const ly = posAttr.getY(i);
+    uvAttr.setXY(i, (lx + roomD * 0.5) / roomD, (ly + roomH * 0.5) / roomH);
+  }
+  uvAttr.needsUpdate = true;
+
+  const leftWall = new THREE.Mesh(leftWallGeo, sideWallMat);
   leftWall.rotation.y = Math.PI / 2;
   leftWall.position.set(-roomW * 0.5, midY, centerZ);
   leftWall.receiveShadow = true;
 
-  const rightWall = new THREE.Mesh(sideGeo, rightWallMat);
+  const rightWall = new THREE.Mesh(sideGeo, sideWallMat);
   rightWall.rotation.y = -Math.PI / 2;
   rightWall.position.set(roomW * 0.5, midY, centerZ);
   rightWall.receiveShadow = true;
   group.add(leftWall, rightWall);
-  disposables.push(sideGeo);
+  disposables.push(sideGeo, leftWallGeo);
+
+  // Architectural Vertical Light-Oak Wooden Beams & Baseboards
+  const beamCanvas = document.createElement('canvas');
+  beamCanvas.width = 256;
+  beamCanvas.height = 512;
+  const bCtx = beamCanvas.getContext('2d');
+  if (bCtx) {
+    bCtx.fillStyle = '#CFA578';
+    bCtx.fillRect(0, 0, 256, 512);
+    for (let x = 0; x < 256; x += 3) {
+      const wave = Math.sin(x * 0.18) * 0.5 + Math.cos(x * 0.06) * 0.5;
+      bCtx.fillStyle =
+        wave > 0
+          ? `rgba(128, 84, 44, ${0.07 + Math.abs(wave) * 0.08})`
+          : `rgba(244, 218, 184, ${0.06 + Math.abs(wave) * 0.07})`;
+      bCtx.fillRect(x, 0, 2, 512);
+    }
+  }
+  const oakBeamTex = new THREE.CanvasTexture(beamCanvas);
+  oakBeamTex.colorSpace = THREE.SRGBColorSpace;
+  oakBeamTex.wrapS = THREE.RepeatWrapping;
+  oakBeamTex.wrapT = THREE.RepeatWrapping;
+  const oakBeamMat = new THREE.MeshStandardMaterial({
+    map: oakBeamTex,
+    bumpMap: oakBeamTex,
+    bumpScale: 0.008,
+    roughness: 0.66,
+    metalness: 0.02,
+  });
+  disposables.push(oakBeamTex, oakBeamMat);
 
   // ── Multi-Layer Architectural Relief: Pilasters, Recessed Frames & Trim ──
   const wainscotH = 1.15;
@@ -1173,13 +985,20 @@ export function createClassroomEnvironment(): ClassroomEnvHandle {
   rearRail.position.set(0, floorY + wainscotH, rearZ + 0.05);
 
   const rearBaseGeo = new THREE.BoxGeometry(roomW, 0.11, 0.08);
-  const rearBase = new THREE.Mesh(rearBaseGeo, deepMetallicMat);
+  const rearBase = new THREE.Mesh(rearBaseGeo, oakBeamMat);
   rearBase.position.set(0, floorY + 0.055, rearZ + 0.04);
 
   const crownGeo = new THREE.BoxGeometry(roomW, 0.12, 0.12);
   const rearCrown = new THREE.Mesh(crownGeo, whiteTrimMat);
   rearCrown.position.set(0, ceilingY - 0.06, rearZ + 0.06);
-  group.add(rearWainscot, rearRail, rearBase, rearCrown);
+
+  // Horizontal light-oak front-wall header beam tying vertical oak beams together
+  const rearHeaderBeamGeo = new THREE.BoxGeometry(roomW, 0.16, 0.2);
+  const rearHeaderBeam = new THREE.Mesh(rearHeaderBeamGeo, oakBeamMat);
+  rearHeaderBeam.position.set(0, ceilingY - 0.18, rearZ + 0.1);
+  rearHeaderBeam.castShadow = true;
+  rearHeaderBeam.receiveShadow = true;
+  group.add(rearWainscot, rearRail, rearBase, rearCrown, rearHeaderBeam);
 
   const sideWainscotGeo = new THREE.BoxGeometry(0.06, wainscotH, roomD);
   const sideRailGeo = new THREE.BoxGeometry(0.1, 0.075, roomD);
@@ -1194,7 +1013,7 @@ export function createClassroomEnvironment(): ClassroomEnvHandle {
     const sr = new THREE.Mesh(sideRailGeo, orangeMetallicMat);
     sr.position.set(sign * (roomW * 0.5 - 0.05), floorY + wainscotH, centerZ);
 
-    const sb = new THREE.Mesh(sideBaseGeo, deepMetallicMat);
+    const sb = new THREE.Mesh(sideBaseGeo, oakBeamMat);
     sb.position.set(sign * (roomW * 0.5 - 0.04), floorY + 0.055, centerZ);
 
     const sc = new THREE.Mesh(sideCrownGeo, whiteTrimMat);
@@ -1207,18 +1026,18 @@ export function createClassroomEnvironment(): ClassroomEnvHandle {
     rearRailGeo,
     rearBaseGeo,
     crownGeo,
+    rearHeaderBeamGeo,
     sideWainscotGeo,
     sideRailGeo,
     sideBaseGeo,
     sideCrownGeo,
   );
 
-  // Architectural Vertical Pilasters (Instanced for minimal draw calls)
-  const pilasterGeo = new THREE.BoxGeometry(0.22, roomH, 0.18);
-  const pilasterTrimGeo = new THREE.BoxGeometry(0.05, roomH - 0.2, 0.2);
-  const connectorGeo = new THREE.BoxGeometry(0.26, 0.16, 0.22);
+  const pilasterGeo = new THREE.BoxGeometry(0.24, roomH, 0.2);
+  const pilasterTrimGeo = new THREE.BoxGeometry(0.04, roomH - 0.2, 0.215);
+  const connectorGeo = new THREE.BoxGeometry(0.28, 0.16, 0.24);
 
-  const pilasterInst = new THREE.InstancedMesh(pilasterGeo, whiteTrimMat, 10);
+  const pilasterInst = new THREE.InstancedMesh(pilasterGeo, oakBeamMat, 10);
   pilasterInst.castShadow = true;
   pilasterInst.receiveShadow = true;
   const pTrimInst = new THREE.InstancedMesh(pilasterTrimGeo, orangeMetallicMat, 10);
@@ -1229,19 +1048,19 @@ export function createClassroomEnvironment(): ClassroomEnvHandle {
 
   for (const px of [-6.88, -3.55, 3.55, 6.88]) {
     pDummy.rotation.set(0, 0, 0);
-    pDummy.position.set(px, midY, rearZ + 0.09);
+    pDummy.position.set(px, midY, rearZ + 0.1);
     pDummy.updateMatrix();
     pilasterInst.setMatrixAt(pilIdx, pDummy.matrix);
 
-    pDummy.position.set(px, midY, rearZ + 0.1);
+    pDummy.position.set(px, midY, rearZ + 0.1075);
     pDummy.updateMatrix();
     pTrimInst.setMatrixAt(pilIdx++, pDummy.matrix);
 
-    pDummy.position.set(px, ceilingY - 0.24, rearZ + 0.11);
+    pDummy.position.set(px, ceilingY - 0.24, rearZ + 0.12);
     pDummy.updateMatrix();
     connInst.setMatrixAt(cIdx++, pDummy.matrix);
 
-    pDummy.position.set(px, floorY + wainscotH, rearZ + 0.11);
+    pDummy.position.set(px, floorY + wainscotH, rearZ + 0.12);
     pDummy.updateMatrix();
     connInst.setMatrixAt(cIdx++, pDummy.matrix);
   }
@@ -1249,15 +1068,15 @@ export function createClassroomEnvironment(): ClassroomEnvHandle {
   for (const pz of [-2.4, 0.8, 4.0]) {
     for (const sign of [-1, 1]) {
       pDummy.rotation.set(0, Math.PI * 0.5, 0);
-      pDummy.position.set(sign * (roomW * 0.5 - 0.09), midY, pz);
+      pDummy.position.set(sign * (roomW * 0.5 - 0.1), midY, pz);
       pDummy.updateMatrix();
       pilasterInst.setMatrixAt(pilIdx, pDummy.matrix);
 
-      pDummy.position.set(sign * (roomW * 0.5 - 0.1), midY, pz);
+      pDummy.position.set(sign * (roomW * 0.5 - 0.1075), midY, pz);
       pDummy.updateMatrix();
       pTrimInst.setMatrixAt(pilIdx++, pDummy.matrix);
 
-      pDummy.position.set(sign * (roomW * 0.5 - 0.11), floorY + wainscotH, pz);
+      pDummy.position.set(sign * (roomW * 0.5 - 0.12), floorY + wainscotH, pz);
       pDummy.updateMatrix();
       connInst.setMatrixAt(cIdx++, pDummy.matrix);
     }
@@ -1306,29 +1125,9 @@ export function createClassroomEnvironment(): ClassroomEnvHandle {
   group.add(ribInstanced);
   disposables.push(subRibGeo);
 
-  // Elevated 3D geometric border frames on rear left/right wall bays & side walls
-  const bayFrameGeo = new THREE.BoxGeometry(2.6, 0.05, 0.06);
-  const sideBayFrameGeo = new THREE.BoxGeometry(0.06, 0.05, 2.5);
+  // Architectural bay coordinate anchors (used for wainscoting panels below)
   const rearBayX = [-5.22, 5.22];
-  const rearBayY = [0.65, 4.15];
-  for (const bx of rearBayX) {
-    for (const by of rearBayY) {
-      const bar = new THREE.Mesh(bayFrameGeo, orangeMetallicMat);
-      bar.position.set(bx, by, rearZ + 0.04);
-      group.add(bar);
-    }
-  }
   const sideBayZ = [-3.95, -0.8, 2.4];
-  for (const sign of [-1, 1]) {
-    for (const bz of sideBayZ) {
-      for (const by of rearBayY) {
-        const bar = new THREE.Mesh(sideBayFrameGeo, orangeMetallicMat);
-        bar.position.set(sign * (roomW * 0.5 - 0.04), by, bz);
-        group.add(bar);
-      }
-    }
-  }
-  disposables.push(bayFrameGeo, sideBayFrameGeo);
 
   // Instanced structural micro-pins along the upper wall frieze
   const pinGeo = new THREE.CylinderGeometry(0.024, 0.024, 0.05, 6);
@@ -1356,46 +1155,6 @@ export function createClassroomEnvironment(): ClassroomEnvHandle {
   pinInstanced.instanceMatrix.needsUpdate = true;
   group.add(pinInstanced);
   disposables.push(pinGeo);
-
-  // Vertical architectural bay side-rails framing the left & right rear wall diagrams
-  // plus horizontal transom separating the right upper poster bay from the NoticeBoard bay
-  const baySideGeo = new THREE.BoxGeometry(0.05, 3.55, 0.06);
-  for (const fx of [-5.22, 5.22]) {
-    for (const dx of [-1.28, 1.28]) {
-      const sideBar = new THREE.Mesh(baySideGeo, orangeMetallicMat);
-      sideBar.position.set(fx + dx, 2.4, rearZ + 0.04);
-      group.add(sideBar);
-    }
-  }
-  const rearTransomGeo = new THREE.BoxGeometry(2.52, 0.036, 0.055);
-  const rearRightTransom = new THREE.Mesh(rearTransomGeo, highlightMetallicMat);
-  rearRightTransom.position.set(5.22, 2.58, rearZ + 0.04);
-  group.add(rearRightTransom);
-  disposables.push(baySideGeo, rearTransomGeo);
-
-  // Instanced vertical bay stiles for left & right side walls (completes 4-sided 3D bays)
-  const sideStileGeo = new THREE.BoxGeometry(0.06, 3.55, 0.05);
-  const sideStileCount = 12;
-  const sideStileInstanced = new THREE.InstancedMesh(
-    sideStileGeo,
-    orangeMetallicMat,
-    sideStileCount,
-  );
-  let ssIdx = 0;
-  for (const sign of [-1, 1]) {
-    for (const bz of sideBayZ) {
-      for (const dz of [-1.22, 1.22]) {
-        dummy.position.set(sign * (roomW * 0.5 - 0.04), 2.4, bz + dz);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        sideStileInstanced.setMatrixAt(ssIdx++, dummy.matrix);
-      }
-    }
-  }
-  sideStileInstanced.instanceMatrix.needsUpdate = true;
-  group.add(sideStileInstanced);
-  disposables.push(sideStileGeo);
 
   // Instanced ceiling beam intersection gussets
   const gussetGeo = new THREE.BoxGeometry(0.32, 0.06, 0.32);
@@ -1491,57 +1250,8 @@ export function createClassroomEnvironment(): ClassroomEnvHandle {
   group.add(plaqueInst);
   disposables.push(plaqueGeo);
 
-  // ── Phase 5: Advanced Wall Architectural Relief & Mathematical Inlays ──
-  // 1. Instanced bay corner diamond inlays (8 rear + 24 side = 32)
-  const cornerInlayGeo = new THREE.BoxGeometry(0.11, 0.11, 0.065);
-  const cornerInlayInst = new THREE.InstancedMesh(cornerInlayGeo, deepMetallicMat, 32);
-  let ciIdx = 0;
-  for (const bx of rearBayX) {
-    for (const dx of [-1.28, 1.28]) {
-      for (const by of rearBayY) {
-        dummy.position.set(bx + dx, by, rearZ + 0.045);
-        dummy.rotation.set(0, 0, Math.PI * 0.25);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        cornerInlayInst.setMatrixAt(ciIdx++, dummy.matrix);
-      }
-    }
-  }
-  for (const sign of [-1, 1]) {
-    for (const bz of sideBayZ) {
-      for (const dz of [-1.22, 1.22]) {
-        for (const by of rearBayY) {
-          dummy.position.set(sign * (roomW * 0.5 - 0.045), by, bz + dz);
-          dummy.rotation.set(Math.PI * 0.25, 0, 0);
-          dummy.scale.set(1, 1, 1);
-          dummy.updateMatrix();
-          cornerInlayInst.setMatrixAt(ciIdx++, dummy.matrix);
-        }
-      }
-    }
-  }
-  cornerInlayInst.instanceMatrix.needsUpdate = true;
-  group.add(cornerInlayInst);
-  disposables.push(cornerInlayGeo);
-
-  // 2. Instanced side-wall golden-ratio transom dividers (6 bays)
-  const transomGeo = new THREE.BoxGeometry(0.055, 0.036, 2.42);
-  const transomInst = new THREE.InstancedMesh(transomGeo, highlightMetallicMat, 6);
-  let trIdx = 0;
-  for (const sign of [-1, 1]) {
-    for (const bz of sideBayZ) {
-      dummy.position.set(sign * (roomW * 0.5 - 0.035), 2.85, bz);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      transomInst.setMatrixAt(trIdx++, dummy.matrix);
-    }
-  }
-  transomInst.instanceMatrix.needsUpdate = true;
-  group.add(transomInst);
-  disposables.push(transomGeo);
-
-  // 3. Instanced recessed wainscot architectural panel trim (2 rear outer + 6 side = 8)
+  // ── Phase 5: Advanced Wall Architectural Relief ──────────────────────────
+  // 1. Instanced recessed wainscot architectural panel trim (2 rear outer + 6 side = 8)
   const wainscotPanelGeo = new THREE.BoxGeometry(2.15, 0.52, 0.03);
   const wainscotPanelInst = new THREE.InstancedMesh(wainscotPanelGeo, whiteTrimMat, 8);
   let wpIdx = 0;

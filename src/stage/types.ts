@@ -70,6 +70,12 @@ export interface PoseInput {
   /** Live TTS amplitude, 0..1. */
   amplitude: number;
   reducedMotion: boolean;
+  /**
+   * Hold Sasha perfectly still (no breathing, sway, pulse, pointer tracking,
+   * moods or voice wobble). Used in the hero, where the only motion is the
+   * entrance descent and landing.
+   */
+  frozen?: boolean;
 }
 
 /** The pose the render loop eases toward this frame. */

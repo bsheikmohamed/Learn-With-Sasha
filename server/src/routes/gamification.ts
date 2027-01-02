@@ -12,7 +12,29 @@ export const gamificationRouter = asyncRouter();
 gamificationRouter.use(requireAuth);
 
 /** Whitelisted game ids — anything else is rejected before it can earn XP. */
-const GAME_IDS = new Set(['fraction-match', 'number-line', 'quick-fire', 'equation-match', 'shape-snap']);
+const GAME_IDS = new Set([
+  'fraction-match',
+  'number-line',
+  'quick-fire',
+  'equation-match',
+  'shape-snap',
+  'target-sum-grid',
+  'operator-builder',
+  'multiplication-matrix',
+  'division-remainder-doors',
+  'sequence-builder',
+  'algebra-escape',
+  'balance-scale',
+  'missing-variable',
+  'function-machine',
+  'logic-grid',
+  'geometry-pegboard',
+  'angle-protractor',
+  'symmetry-mirror',
+  'discount-calculator',
+  'coordinate-plotter',
+  'mystery-vault',
+]);
 
 gamificationRouter.get('/', async (req, res) => {
   const profile = await getGamification(req.user!.id);
@@ -27,6 +49,12 @@ const AwardSchema = z
     score: z.number().int().min(0),
     total: z.number().int().min(0),
     gameId: z.string().max(60).optional(),
+    category: z.string().min(1).max(40).optional(),
+    difficulty: z.number().int().min(0).max(3).optional(),
+    pointsScore: z.number().int().min(0).max(100000).optional(),
+    maxCombo: z.number().int().min(0).max(100).optional(),
+    hintsUsed: z.number().int().min(0).max(100).optional(),
+    durationSec: z.number().int().min(0).max(7200).optional(),
   })
   .refine((v) => v.kind !== 'game' || (v.gameId !== undefined && GAME_IDS.has(v.gameId)), {
     message: 'Unknown game',
@@ -38,10 +66,22 @@ gamificationRouter.post('/award', async (req, res) => {
     res.status(400).json({ error: 'Invalid award request', details: parsed.error.flatten() });
     return;
   }
-  const { kind, score, total, gameId } = parsed.data;
+  const { kind, score, total, gameId, category, difficulty, pointsScore, maxCombo, hintsUsed, durationSec } = parsed.data;
   // The subject namespace comes from the kind, never the client string.
   const refKey = kind === 'game' ? `game:${gameId}` : `quiz:${parsed.data.subject}`;
-  const result = await awardEvent(req.user!.id, { kind, refKey, score, total, gameId });
+  const result = await awardEvent(req.user!.id, {
+    kind,
+    refKey,
+    score,
+    total,
+    gameId,
+    category,
+    difficulty,
+    pointsScore,
+    maxCombo,
+    hintsUsed,
+    durationSec,
+  });
   const profile = await getGamification(req.user!.id);
   res.json({ result, profile });
 });

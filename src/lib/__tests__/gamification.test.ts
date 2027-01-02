@@ -133,7 +133,7 @@ describe('catalogue mirrors (ids must exist in the display layer)', () => {
     for (const r of REWARD_META) expect(r.cost).toBe(costs[r.id]);
   });
 
-  it('every server badge id has display metadata (20 badges)', () => {
+  it('every server badge id has display metadata (27 badges)', () => {
     const ids = [
       'first_lesson',
       'lessons_5',
@@ -145,6 +145,13 @@ describe('catalogue mirrors (ids must exist in the display layer)', () => {
       'first_game',
       'games_10',
       'game_master',
+      'math_explorer',
+      'games_20',
+      'combo_king',
+      'arithmetic_champ',
+      'algebra_apprentice',
+      'geometry_genius',
+      'fraction_master',
       'streak_3',
       'streak_7',
       'streak_14',

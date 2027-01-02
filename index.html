@@ -25,13 +25,708 @@
     <title>Learn With Sasha: Personalized Learning</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap"
-      rel="stylesheet"
-    />
+    <style>
+      /* Boot loader: static markup + CSS so it paints before any JS runs.
+         Only transform/opacity animate, so it stays smooth while the main
+         thread is busy building the 3D classroom. */
+      #lws-boot {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483000;
+        display: grid;
+        place-items: center;
+        background: #fff8f0;
+        color: #2a1f17;
+        font-family:
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          sans-serif;
+        opacity: 1;
+        transition: opacity 0.35s ease-out;
+      }
+      #lws-boot.is-done {
+        opacity: 0;
+        pointer-events: none;
+      }
+      #lws-boot[hidden] {
+        display: none;
+      }
+      .lws-boot__inner {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+        padding: 24px;
+        text-align: center;
+      }
+      .lws-boot__logo {
+        display: block;
+        width: 72px;
+        height: 72px;
+        object-fit: contain;
+      }
+      .lws-boot__plot {
+        position: relative;
+        width: 240px;
+        height: 80px;
+        animation: lws-boot-plot 2.6s linear infinite;
+      }
+      .lws-boot__plot svg {
+        position: absolute;
+        inset: 0;
+      }
+      .lws-boot__axis {
+        stroke: #e8dfd5;
+        stroke-width: 1.5;
+      }
+      .lws-boot__curve {
+        fill: none;
+        stroke: #ff7a00;
+        stroke-width: 3;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .lws-boot__cover {
+        position: absolute;
+        left: 8px;
+        top: 0;
+        width: 224px;
+        height: 80px;
+        background: #fff8f0;
+        animation: lws-boot-cover 2.6s linear infinite;
+      }
+      .lws-boot__dot {
+        position: absolute;
+        left: 8px;
+        top: 40px;
+        border-radius: 50%;
+        will-change: transform;
+      }
+      .lws-boot__dot > i {
+        display: block;
+        border-radius: 50%;
+      }
+      .lws-boot__dot--o {
+        width: 0;
+        height: 0;
+        animation: lws-boot-ox 2.6s linear infinite;
+      }
+      .lws-boot__dot--o > i {
+        width: 11px;
+        height: 11px;
+        margin: -5.5px 0 0 -5.5px;
+        background: #ff7a00;
+        animation: lws-boot-oy 2.6s linear infinite;
+      }
+      .lws-boot__dot--t {
+        width: 0;
+        height: 0;
+        animation: lws-boot-tx 2.6s linear infinite;
+      }
+      .lws-boot__dot--t > i {
+        width: 8px;
+        height: 8px;
+        margin: -4px 0 0 -4px;
+        background: #0f9d9a;
+        animation: lws-boot-ty 2.6s linear infinite;
+      }
+      .lws-boot__title {
+        margin: 6px 0 0;
+        font-size: 17px;
+        font-weight: 800;
+        letter-spacing: -0.01em;
+      }
+      .lws-boot__sub {
+        margin: -8px 0 0;
+        font-size: 13px;
+        color: #5c4738;
+      }
+      .lws-boot__bar {
+        position: relative;
+        width: 168px;
+        height: 4px;
+        overflow: hidden;
+        border-radius: 999px;
+        background: #f1e4d6;
+      }
+      .lws-boot__fill {
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        background: #ff7a00;
+        transform-origin: 0 50%;
+      }
+      .lws-boot__bar[data-mode='indeterminate'] .lws-boot__fill {
+        width: 40%;
+        animation: lws-boot-slide 1.3s ease-in-out infinite;
+      }
+      .lws-boot__bar[data-mode='determinate'] .lws-boot__fill {
+        transform: scaleX(var(--p, 0));
+        transition: transform 0.2s linear;
+      }
+      .lws-boot__error {
+        display: none;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        max-width: 320px;
+      }
+      #lws-boot[data-state='ERROR'] .lws-boot__error {
+        display: flex;
+      }
+      #lws-boot[data-state='ERROR'] .lws-boot__bar,
+      #lws-boot[data-state='ERROR'] .lws-boot__plot {
+        display: none;
+      }
+      .lws-boot__error p {
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.45;
+        color: #3d2e22;
+      }
+      .lws-boot__actions {
+        display: flex;
+        gap: 8px;
+      }
+      .lws-boot__actions button {
+        min-height: 40px;
+        padding: 0 16px;
+        border-radius: 999px;
+        border: 2px solid #2a1f17;
+        background: transparent;
+        color: #2a1f17;
+        font:
+          700 13px system-ui,
+          sans-serif;
+        cursor: pointer;
+      }
+      .lws-boot__actions button[data-primary] {
+        background: #ff7a00;
+        border-color: #ff7a00;
+        color: #fff;
+      }
+      @keyframes lws-boot-plot {
+        0% {
+          opacity: 0;
+        }
+        8% {
+          opacity: 1;
+        }
+        90% {
+          opacity: 1;
+        }
+        100% {
+          opacity: 0;
+        }
+      }
+      @keyframes lws-boot-cover {
+        0%,
+        6% {
+          transform: translateX(0);
+        }
+        88%,
+        100% {
+          transform: translateX(224px);
+        }
+      }
+      @keyframes lws-boot-slide {
+        0% {
+          transform: translateX(-100%);
+        }
+        100% {
+          transform: translateX(250%);
+        }
+      }
+      @keyframes lws-boot-ox {
+        0%,
+        6% {
+          transform: translateX(0px);
+        }
+        8.56% {
+          transform: translateX(7px);
+        }
+        11.12% {
+          transform: translateX(14px);
+        }
+        13.69% {
+          transform: translateX(21px);
+        }
+        16.25% {
+          transform: translateX(28px);
+        }
+        18.81% {
+          transform: translateX(35px);
+        }
+        21.38% {
+          transform: translateX(42px);
+        }
+        23.94% {
+          transform: translateX(49px);
+        }
+        26.50% {
+          transform: translateX(56px);
+        }
+        29.06% {
+          transform: translateX(63px);
+        }
+        31.62% {
+          transform: translateX(70px);
+        }
+        34.19% {
+          transform: translateX(77px);
+        }
+        36.75% {
+          transform: translateX(84px);
+        }
+        39.31% {
+          transform: translateX(91px);
+        }
+        41.88% {
+          transform: translateX(98px);
+        }
+        44.44% {
+          transform: translateX(105px);
+        }
+        47.00% {
+          transform: translateX(112px);
+        }
+        49.56% {
+          transform: translateX(119px);
+        }
+        52.12% {
+          transform: translateX(126px);
+        }
+        54.69% {
+          transform: translateX(133px);
+        }
+        57.25% {
+          transform: translateX(140px);
+        }
+        59.81% {
+          transform: translateX(147px);
+        }
+        62.38% {
+          transform: translateX(154px);
+        }
+        64.94% {
+          transform: translateX(161px);
+        }
+        67.50% {
+          transform: translateX(168px);
+        }
+        70.06% {
+          transform: translateX(175px);
+        }
+        72.62% {
+          transform: translateX(182px);
+        }
+        75.19% {
+          transform: translateX(189px);
+        }
+        77.75% {
+          transform: translateX(196px);
+        }
+        80.31% {
+          transform: translateX(203px);
+        }
+        82.88% {
+          transform: translateX(210px);
+        }
+        85.44% {
+          transform: translateX(217px);
+        }
+        88.00% {
+          transform: translateX(224px);
+        }
+        88%,
+        100% {
+          transform: translateX(224px);
+        }
+      }
+      @keyframes lws-boot-oy {
+        0%,
+        6% {
+          transform: translateY(0px);
+        }
+        8.56% {
+          transform: translateY(-9.2px);
+        }
+        11.12% {
+          transform: translateY(-17px);
+        }
+        13.69% {
+          transform: translateY(-22.2px);
+        }
+        16.25% {
+          transform: translateY(-24px);
+        }
+        18.81% {
+          transform: translateY(-22.2px);
+        }
+        21.38% {
+          transform: translateY(-17px);
+        }
+        23.94% {
+          transform: translateY(-9.2px);
+        }
+        26.50% {
+          transform: translateY(0px);
+        }
+        29.06% {
+          transform: translateY(9.2px);
+        }
+        31.62% {
+          transform: translateY(17px);
+        }
+        34.19% {
+          transform: translateY(22.2px);
+        }
+        36.75% {
+          transform: translateY(24px);
+        }
+        39.31% {
+          transform: translateY(22.2px);
+        }
+        41.88% {
+          transform: translateY(17px);
+        }
+        44.44% {
+          transform: translateY(9.2px);
+        }
+        47.00% {
+          transform: translateY(0px);
+        }
+        49.56% {
+          transform: translateY(-9.2px);
+        }
+        52.12% {
+          transform: translateY(-17px);
+        }
+        54.69% {
+          transform: translateY(-22.2px);
+        }
+        57.25% {
+          transform: translateY(-24px);
+        }
+        59.81% {
+          transform: translateY(-22.2px);
+        }
+        62.38% {
+          transform: translateY(-17px);
+        }
+        64.94% {
+          transform: translateY(-9.2px);
+        }
+        67.50% {
+          transform: translateY(-0px);
+        }
+        70.06% {
+          transform: translateY(9.2px);
+        }
+        72.62% {
+          transform: translateY(17px);
+        }
+        75.19% {
+          transform: translateY(22.2px);
+        }
+        77.75% {
+          transform: translateY(24px);
+        }
+        80.31% {
+          transform: translateY(22.2px);
+        }
+        82.88% {
+          transform: translateY(17px);
+        }
+        85.44% {
+          transform: translateY(9.2px);
+        }
+        88.00% {
+          transform: translateY(0px);
+        }
+        88%,
+        100% {
+          transform: translateY(0px);
+        }
+      }
+      @keyframes lws-boot-tx {
+        0%,
+        6% {
+          transform: translateX(0px);
+        }
+        8.56% {
+          transform: translateX(0px);
+        }
+        11.12% {
+          transform: translateX(0px);
+        }
+        13.69% {
+          transform: translateX(5.3px);
+        }
+        16.25% {
+          transform: translateX(12.3px);
+        }
+        18.81% {
+          transform: translateX(19.3px);
+        }
+        21.38% {
+          transform: translateX(26.3px);
+        }
+        23.94% {
+          transform: translateX(33.3px);
+        }
+        26.50% {
+          transform: translateX(40.3px);
+        }
+        29.06% {
+          transform: translateX(47.3px);
+        }
+        31.62% {
+          transform: translateX(54.3px);
+        }
+        34.19% {
+          transform: translateX(61.3px);
+        }
+        36.75% {
+          transform: translateX(68.3px);
+        }
+        39.31% {
+          transform: translateX(75.3px);
+        }
+        41.88% {
+          transform: translateX(82.3px);
+        }
+        44.44% {
+          transform: translateX(89.3px);
+        }
+        47.00% {
+          transform: translateX(96.3px);
+        }
+        49.56% {
+          transform: translateX(103.3px);
+        }
+        52.12% {
+          transform: translateX(110.3px);
+        }
+        54.69% {
+          transform: translateX(117.3px);
+        }
+        57.25% {
+          transform: translateX(124.3px);
+        }
+        59.81% {
+          transform: translateX(131.3px);
+        }
+        62.38% {
+          transform: translateX(138.3px);
+        }
+        64.94% {
+          transform: translateX(145.3px);
+        }
+        67.50% {
+          transform: translateX(152.3px);
+        }
+        70.06% {
+          transform: translateX(159.3px);
+        }
+        72.62% {
+          transform: translateX(166.3px);
+        }
+        75.19% {
+          transform: translateX(173.3px);
+        }
+        77.75% {
+          transform: translateX(180.3px);
+        }
+        80.31% {
+          transform: translateX(187.3px);
+        }
+        82.88% {
+          transform: translateX(194.3px);
+        }
+        85.44% {
+          transform: translateX(201.3px);
+        }
+        88.00% {
+          transform: translateX(208.3px);
+        }
+        88%,
+        100% {
+          transform: translateX(224px);
+        }
+      }
+      @keyframes lws-boot-ty {
+        0%,
+        6% {
+          transform: translateY(0px);
+        }
+        8.56% {
+          transform: translateY(0px);
+        }
+        11.12% {
+          transform: translateY(0px);
+        }
+        13.69% {
+          transform: translateY(-7.1px);
+        }
+        16.25% {
+          transform: translateY(-15.3px);
+        }
+        18.81% {
+          transform: translateY(-21.2px);
+        }
+        21.38% {
+          transform: translateY(-23.9px);
+        }
+        23.94% {
+          transform: translateY(-22.9px);
+        }
+        26.50% {
+          transform: translateY(-18.5px);
+        }
+        29.06% {
+          transform: translateY(-11.2px);
+        }
+        31.62% {
+          transform: translateY(-2.3px);
+        }
+        34.19% {
+          transform: translateY(7.1px);
+        }
+        36.75% {
+          transform: translateY(15.3px);
+        }
+        39.31% {
+          transform: translateY(21.2px);
+        }
+        41.88% {
+          transform: translateY(23.9px);
+        }
+        44.44% {
+          transform: translateY(22.9px);
+        }
+        47.00% {
+          transform: translateY(18.5px);
+        }
+        49.56% {
+          transform: translateY(11.2px);
+        }
+        52.12% {
+          transform: translateY(2.3px);
+        }
+        54.69% {
+          transform: translateY(-7.1px);
+        }
+        57.25% {
+          transform: translateY(-15.3px);
+        }
+        59.81% {
+          transform: translateY(-21.2px);
+        }
+        62.38% {
+          transform: translateY(-23.9px);
+        }
+        64.94% {
+          transform: translateY(-22.9px);
+        }
+        67.50% {
+          transform: translateY(-18.5px);
+        }
+        70.06% {
+          transform: translateY(-11.2px);
+        }
+        72.62% {
+          transform: translateY(-2.3px);
+        }
+        75.19% {
+          transform: translateY(7.1px);
+        }
+        77.75% {
+          transform: translateY(15.3px);
+        }
+        80.31% {
+          transform: translateY(21.2px);
+        }
+        82.88% {
+          transform: translateY(23.9px);
+        }
+        85.44% {
+          transform: translateY(22.9px);
+        }
+        88.00% {
+          transform: translateY(18.5px);
+        }
+        88%,
+        100% {
+          transform: translateY(0px);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .lws-boot__plot,
+        .lws-boot__cover,
+        .lws-boot__dot,
+        .lws-boot__dot > i {
+          animation: none !important;
+        }
+        .lws-boot__cover {
+          display: none;
+        }
+        .lws-boot__dot--t {
+          display: none;
+        }
+        .lws-boot__dot--o {
+          transform: translateX(224px);
+        }
+        .lws-boot__dot--o > i {
+          transform: translateY(0);
+        }
+        .lws-boot__bar[data-mode='indeterminate'] .lws-boot__fill {
+          animation: none;
+          width: 40%;
+        }
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <div id="lws-boot" role="status" aria-live="polite" data-state="INITIALISING">
+      <div class="lws-boot__inner">
+        <img
+          class="lws-boot__logo"
+          src="/logo.png"
+          width="72"
+          height="72"
+          alt="Learn With Sasha"
+          fetchpriority="high"
+        />
+        <div class="lws-boot__plot" aria-hidden="true">
+          <svg viewBox="0 0 240 80" width="240" height="80">
+            <line class="lws-boot__axis" x1="8" y1="40" x2="232" y2="40" />
+            <path
+              class="lws-boot__curve"
+              d="M8.0 40.0 L15.0 30.8 L22.0 23.0 L29.0 17.8 L36.0 16.0 L43.0 17.8 L50.0 23.0 L57.0 30.8 L64.0 40.0 L71.0 49.2 L78.0 57.0 L85.0 62.2 L92.0 64.0 L99.0 62.2 L106.0 57.0 L113.0 49.2 L120.0 40.0 L127.0 30.8 L134.0 23.0 L141.0 17.8 L148.0 16.0 L155.0 17.8 L162.0 23.0 L169.0 30.8 L176.0 40.0 L183.0 49.2 L190.0 57.0 L197.0 62.2 L204.0 64.0 L211.0 62.2 L218.0 57.0 L225.0 49.2 L232.0 40.0"
+            />
+          </svg>
+          <div class="lws-boot__cover"></div>
+          <div class="lws-boot__dot lws-boot__dot--t"><i></i></div>
+          <div class="lws-boot__dot lws-boot__dot--o"><i></i></div>
+        </div>
+        <p class="lws-boot__title">Preparing your learning space</p>
+        <p class="lws-boot__sub">Bringing your classroom to life</p>
+        <div class="lws-boot__bar" data-mode="indeterminate">
+          <span class="lws-boot__fill"></span>
+        </div>
+        <div class="lws-boot__error">
+          <p class="lws-boot__error-msg">Something took too long to load.</p>
+          <div class="lws-boot__actions">
+            <button type="button" data-primary data-action="retry">Retry</button>
+            <button type="button" data-action="continue">Continue anyway</button>
+          </div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/index.tsx"></script>
   </body>
 </html>

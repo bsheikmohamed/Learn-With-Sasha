@@ -16,6 +16,40 @@ export interface GamifyStats {
   perfectGames: number;
   streak: number;
   rewards: number;
+  uniqueGames?: number;
+  maxCombo?: number;
+  categoryCounts?: Record<string, number>;
+}
+
+export interface GameAttemptRecord {
+  id: number;
+  gameId: string;
+  category: string;
+  score: number;
+  total: number;
+  pointsScore: number;
+  maxCombo: number;
+  hintsUsed: number;
+  difficulty: number;
+  durationSec: number;
+  xpEarned: number;
+  createdAt: string;
+}
+
+export interface GameBestRecord {
+  gameId: string;
+  bestScore: number;
+  bestPoints: number;
+  bestAccuracy: number;
+  attempts: number;
+  lastPlayedAt: string;
+}
+
+export interface CategoryMasteryRecord {
+  category: string;
+  attempts: number;
+  avgAccuracy: number;
+  bestPoints: number;
 }
 
 export interface MissionState {
@@ -39,6 +73,9 @@ export interface GamificationProfile {
   gameSkill: Record<string, number>;
   stats: GamifyStats;
   missions: MissionState[];
+  gameHistory?: GameAttemptRecord[];
+  gameBests?: Record<string, GameBestRecord>;
+  categoryMastery?: Record<string, CategoryMasteryRecord>;
 }
 
 export interface AwardResult {

@@ -12,9 +12,34 @@
  * No particle effects; strictly preserves Sasha and all other classroom objects.
  */
 import * as THREE from 'three';
+import { CLASSROOM_LAYOUT } from './classroomLayout';
+import {
+  MATH_CONCEPTS,
+  clamp01,
+  drawConceptDiagram,
+  drawRoundedRect,
+  easeInOutCubic,
+  easeOutCubic,
+  fitMonospaceText,
+  resolveStageAtTime,
+  type NoticeBoardState,
+  type NoticeConcept,
+  type NoticeControlAction,
+  type NoticeStage,
+} from './mathConcepts';
 
 export interface EducationalBoardHandle {
   group: THREE.Group;
+  controlHitTargets: THREE.Mesh[];
+  update: (dt: number, reducedMotion: boolean) => void;
+  selectConcept: (index: number) => void;
+  setHoveredControl: (actionId: string | null) => void;
+  next: () => void;
+  prev: () => void;
+  setPaused: (paused: boolean) => void;
+  togglePause: () => void;
+  getState: () => NoticeBoardState;
+  subscribe: (listener: (state: NoticeBoardState) => void) => () => void;
   dispose: () => void;
 }
 
@@ -149,22 +174,47 @@ function createVerticalRulerTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Layer 4: High-resolution 2176x1000 (matching 5.48x2.52 3D plane) display texture. */
-function createDisplayTexture(): THREE.CanvasTexture {
+/** Layer 4: High-resolution 3200x1550 (matching 6.44x3.12 3D plane, 2.064:1) static slate base. */
+function createBaseSlateCanvas(): HTMLCanvasElement {
+  const texW = 3200;
+  const texH = 1550;
   const w = 2176;
-  const h = 1000;
+  const h = 1054;
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  canvas.width = texW;
+  canvas.height = texH;
   const ctx = canvas.getContext('2d');
 
   if (ctx) {
-    // Warm architectural pure-white background with subtle inner depth vignette
-    ctx.fillStyle = '#FFFFFF';
+    ctx.scale(texW / w, texH / h);
+
+    // Deep matte charcoal-black slate (#18191B) with subtle chalk vignette
+    ctx.fillStyle = '#18191B';
     ctx.fillRect(0, 0, w, h);
 
+    const slateGrad = ctx.createRadialGradient(
+      w * 0.5,
+      h * 0.48,
+      w * 0.12,
+      w * 0.5,
+      h * 0.5,
+      w * 0.65,
+    );
+    slateGrad.addColorStop(0, 'rgba(34, 36, 40, 0.42)');
+    slateGrad.addColorStop(0.65, 'rgba(24, 25, 27, 0.15)');
+    slateGrad.addColorStop(1, 'rgba(15, 16, 18, 0.52)');
+    ctx.fillStyle = slateGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle chalkboard grain variation
+    for (let y = 0; y < h; y += 6) {
+      const a = 0.012 + Math.abs(Math.sin(y * 0.09)) * 0.014;
+      ctx.fillStyle = `rgba(255, 248, 240, ${a})`;
+      ctx.fillRect(0, y, w, 2);
+    }
+
     // Fine millimeter mathematical graph grid
-    ctx.strokeStyle = '#F3EFEA';
+    ctx.strokeStyle = 'rgba(255, 248, 240, 0.045)';
     ctx.lineWidth = 1.2;
     for (let x = 0; x <= w; x += 32) {
       ctx.beginPath();
@@ -179,8 +229,8 @@ function createDisplayTexture(): THREE.CanvasTexture {
       ctx.stroke();
     }
 
-    // Major geometric subdivision lines (Golden Ratio & quadrant markers)
-    ctx.strokeStyle = '#EAEAEA';
+    // Major geometric subdivision lines
+    ctx.strokeStyle = 'rgba(255, 248, 240, 0.09)';
     ctx.lineWidth = 2;
     for (let x = 0; x <= w; x += 128) {
       ctx.beginPath();
@@ -195,219 +245,392 @@ function createDisplayTexture(): THREE.CanvasTexture {
       ctx.stroke();
     }
 
-    // Subtle engraved outer calibration frame
-    ctx.strokeStyle = 'rgba(255, 122, 0, 0.25)';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(36, 36, w - 72, h - 72);
+    // Outer architectural drafting frame & corner registration ticks
+    const pad = 40;
+    ctx.strokeStyle = 'rgba(255, 177, 94, 0.34)';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
 
-    // Corner degree protractors (45° / 90° geometric engravings)
-    ctx.strokeStyle = 'rgba(232, 101, 0, 0.24)';
-    ctx.lineWidth = 2;
-    const cornerArcs: Array<[number, number, number, number]> = [
-      [36, 36, 0, Math.PI * 0.5],
-      [w - 36, 36, Math.PI * 0.5, Math.PI],
-      [w - 36, h - 36, Math.PI, Math.PI * 1.5],
-      [36, h - 36, Math.PI * 1.5, Math.PI * 2],
-    ];
-    for (const [ax, ay, sA, eA] of cornerArcs) {
+    ctx.strokeStyle = '#FF7A00';
+    ctx.lineWidth = 3.5;
+    for (const [cx, cy, sx, sy] of [
+      [pad, pad, 1, 1],
+      [w - pad, pad, -1, 1],
+      [pad, h - pad, 1, -1],
+      [w - pad, h - pad, -1, -1],
+    ]) {
       ctx.beginPath();
-      ctx.arc(ax, ay, 72, sA, eA);
+      ctx.moveTo(cx, cy + sy * 28);
+      ctx.lineTo(cx, cy);
+      ctx.lineTo(cx + sx * 28, cy);
       ctx.stroke();
     }
 
-    // ── Top-Left: Coordinate Graph (Sine Wave + Parabola) ─────────────────
-    const gx = 116;
-    const gy = 248;
-    const gw = 360;
-    const gh = 166;
-    const gMidX = gx + gw * 0.5;
-    ctx.strokeStyle = 'rgba(92, 71, 56, 0.42)';
-    ctx.fillStyle = 'rgba(92, 71, 56, 0.55)';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(gx, gy);
-    ctx.lineTo(gx + gw, gy);
-    ctx.moveTo(gMidX, gy + gh * 0.55);
-    ctx.lineTo(gMidX, gy - gh * 0.55);
-    ctx.stroke();
-
-    // Axis arrowheads (+X, +Y)
-    ctx.beginPath();
-    ctx.moveTo(gx + gw + 6, gy);
-    ctx.lineTo(gx + gw - 5, gy - 5);
-    ctx.lineTo(gx + gw - 5, gy + 5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(gMidX, gy - gh * 0.55 - 6);
-    ctx.lineTo(gMidX - 5, gy - gh * 0.55 + 5);
-    ctx.lineTo(gMidX + 5, gy - gh * 0.55 + 5);
-    ctx.closePath();
-    ctx.fill();
-
-    // Sine curve y = sin(x) passing through origin (0, 0)
-    ctx.strokeStyle = '#FF7A00';
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    for (let i = 0; i <= 120; i++) {
-      const t = i / 120;
-      const px = gx + t * gw;
-      const py = gy - Math.sin((t - 0.5) * Math.PI * 3) * 62;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.stroke();
-
-    // Parabola y = ax² with true vertex at origin (0, 0)
-    ctx.strokeStyle = '#E86500';
+    // Upper-Center Header above Sasha's head (x = 744..1432, y = 52..236)
+    ctx.fillStyle = 'rgba(20, 21, 24, 0.86)';
+    ctx.strokeStyle = 'rgba(255, 177, 94, 0.45)';
     ctx.lineWidth = 2.5;
-    ctx.setLineDash([8, 6]);
-    ctx.beginPath();
-    for (let i = -42; i <= 42; i++) {
-      const px = gMidX + i * 2.8;
-      const py = gy - i * i * 0.048;
-      if (i === -42) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
+    drawRoundedRect(ctx, 748, 52, 680, 178, 16);
+    ctx.fill();
     ctx.stroke();
-    ctx.setLineDash([]);
-
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#E86500';
-    ctx.font = '800 30px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText('y = sin(x)  &  y = ax²', gx, 108);
-    ctx.fillStyle = '#1E1610';
-    ctx.font = '700 26px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText("f'(x) = lim (Δy / Δx)", gx, 386);
-
-    // ── Top-Right: Unit Circle, Right Triangle & Pi Geometry ──────────────
-    const cx = w - 294;
-    const cy = 232;
-    const r = 90;
-    ctx.strokeStyle = 'rgba(92, 71, 56, 0.25)';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(cx - r - 18, cy);
-    ctx.lineTo(cx + r + 18, cy);
-    ctx.moveTo(cx, cy - r - 18);
-    ctx.lineTo(cx, cy + r + 18);
-    ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(255, 122, 0, 0.48)';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Inscribed right triangle
-    const ang = -Math.PI * 0.28;
-    const tx = cx + Math.cos(ang) * r;
-    const ty = cy + Math.sin(ang) * r;
-    ctx.strokeStyle = '#FF7A00';
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.lineTo(tx, cy);
-    ctx.lineTo(tx, ty);
-    ctx.closePath();
-    ctx.stroke();
-
-    // Right-angle marker
-    ctx.strokeRect(tx - 14, cy - 14, 14, 14);
-
-    ctx.fillStyle = '#E86500';
-    ctx.font = '800 30px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.textAlign = 'right';
-    ctx.fillText('π · Unit Circle (r = 1)', w - 116, 108);
-    ctx.fillStyle = '#1E1610';
-    ctx.font = '700 25px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText('a² + b² = c²  ·  sin²θ + cos²θ = 1', w - 116, 386);
-
-    // ── Bottom-Left: Algebraic Equations & Fibonacci Sequence ─────────────
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#E86500';
-    ctx.font = '800 31px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText('ax² + bx + c = 0', 116, 754);
-    ctx.fillStyle = '#1E1610';
-    ctx.font = '700 26px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText('x = (−b ± √(b² − 4ac)) / 2a', 116, 812);
-    ctx.fillStyle = '#D95800';
-    ctx.font = '700 25px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText('1, 1, 2, 3, 5, 8, 13, 21  ·  φ ≈ 1.618', 116, 876);
-
-    // ── Bottom-Right: Calculus, Series & Scientific Annotations ───────────
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#E86500';
-    ctx.font = '800 31px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText('e^(iπ) + 1 = 0', w - 116, 754);
-    ctx.fillStyle = '#1E1610';
-    ctx.font = '700 26px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText('∫₀^π sin(x) dx = 2  ·  ∑ 1/n² = π²/6', w - 116, 812);
-    ctx.fillStyle = '#D95800';
-    ctx.font = '700 25px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText('c = 2.998×10⁸ m/s  ·  π ≈ 3.14159', w - 116, 876);
-
-    // ── Center Focal Display: LEARN WITH SASHA ────────────────────────────
-    // Clean central frame highlight ensuring unmistakable readability & zero overlap
-    const centerBoxW = 920;
-    const centerBoxX = (w - centerBoxW) * 0.5;
-    ctx.fillStyle = 'rgba(255, 253, 249, 0.94)';
-    ctx.fillRect(centerBoxX, 200, centerBoxW, 505);
-    ctx.strokeStyle = 'rgba(255, 122, 0, 0.45)';
-    ctx.lineWidth = 3.5;
-    ctx.strokeRect(centerBoxX, 200, centerBoxW, 505);
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#FFF8F0';
+    ctx.font = '800 32px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.fillText('LEARN WITH', w * 0.5, 92);
 
-    ctx.fillStyle = '#E86500';
-    ctx.font = '700 27px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText('PRECISION MATHEMATICAL LEARNING', w / 2, 272);
-
-    ctx.fillStyle = '#FF7A00';
-    ctx.font = '800 114px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-    ctx.fillText('LEARN WITH', w / 2, 396);
-
-    ctx.fillStyle = '#2A1F17';
-    ctx.font = '800 132px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-    ctx.fillText('SASHA', w / 2, 532);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '800 72px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.fillText('SASHA', w * 0.5, 152);
 
     ctx.fillStyle = '#FF7A00';
-    ctx.fillRect(w / 2 - 220, 622, 440, 6);
+    ctx.fillRect(w * 0.5 - 180, 194, 360, 4);
 
-    ctx.fillStyle = '#4A382B';
-    ctx.font = '700 21px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText('ALGEBRA  ·  GEOMETRY  ·  TRIGONOMETRY  ·  CALCULUS', w / 2, 666);
+    ctx.fillStyle = '#FFB15E';
+    ctx.font = '700 17px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText('ALGEBRA · GEOMETRY · TRIGONOMETRY · CALCULUS', w * 0.5, 214);
+
+    // Preserved foundational equations in the lower-left footer (clear of animated diagram & Sasha)
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+    ctx.strokeStyle = 'rgba(255, 177, 94, 0.28)';
+    ctx.lineWidth = 1.8;
+    drawRoundedRect(ctx, 64, 756, 636, 236, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#FFB15E';
+    ctx.font = '700 17px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText('CORE MATHEMATICAL IDENTITIES', 90, 792);
+
+    ctx.fillStyle = '#38BDF8';
+    ctx.fillRect(90, 808, 160, 3);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 26px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText('E = mc²      π ≈ 3.14159265      φ ≈ 1.61803', 90, 842);
+
+    ctx.fillStyle = '#FFF8F0';
+    ctx.font = '600 21px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText("f'(x) = lim(h→0) [f(x+h) − f(x)] / h", 90, 898);
+    ctx.fillText('∫ xⁿ dx = xⁿ⁺¹ / (n + 1) + C   (n ≠ −1)', 90, 946);
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.generateMipmaps = true;
-  tex.anisotropy = 8;
-  tex.needsUpdate = true;
-  return tex;
+  return canvas;
+}
+
+interface MainBoardControlRect {
+  action: NoticeControlAction;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  shortLabel: string;
+}
+
+// Placed strictly in the unobstructed right wing (x = 1474..2108, y = 860..994)
+const MAIN_BOARD_CONTROLS: readonly MainBoardControlRect[] = [
+  ...MATH_CONCEPTS.slice(0, 3).map((c, idx) => ({
+    action: {
+      id: `concept-${c.id}`,
+      type: 'select' as const,
+      index: idx,
+      label: c.shortTitle,
+    },
+    x: 1474 + idx * 214,
+    y: 862,
+    w: 204,
+    h: 54,
+    shortLabel: `${c.indexLabel} ${c.shortTitle}`,
+  })),
+  ...MATH_CONCEPTS.slice(3, 5).map((c, idx) => ({
+    action: {
+      id: `concept-${c.id}`,
+      type: 'select' as const,
+      index: idx + 3,
+      label: c.shortTitle,
+    },
+    x: 1474 + idx * 214,
+    y: 932,
+    w: 204,
+    h: 54,
+    shortLabel: `${c.indexLabel} ${c.shortTitle}`,
+  })),
+  {
+    action: { id: 'prev', type: 'prev', label: 'Previous concept' },
+    x: 1902,
+    y: 932,
+    w: 56,
+    h: 54,
+    shortLabel: '‹',
+  },
+  {
+    action: { id: 'togglePause', type: 'togglePause', label: 'Pause or play animation' },
+    x: 1968,
+    y: 932,
+    w: 76,
+    h: 54,
+    shortLabel: 'PAUSE',
+  },
+  {
+    action: { id: 'next', type: 'next', label: 'Next concept' },
+    x: 2054,
+    y: 932,
+    w: 54,
+    h: 54,
+    shortLabel: '›',
+  },
+];
+
+function renderMainBoardFrame(
+  ctx: CanvasRenderingContext2D,
+  baseCanvas: HTMLCanvasElement,
+  concept: NoticeConcept,
+  conceptIndex: number,
+  totalConcepts: number,
+  stage: NoticeStage,
+  stageProgress: number,
+  paused: boolean,
+  hoveredControlId: string | null,
+) {
+  const texW = ctx.canvas.width;
+  const texH = ctx.canvas.height;
+  const w = 2176;
+  const h = 1054;
+
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(baseCanvas, 0, 0, texW, texH);
+  ctx.scale(texW / w, texH / h);
+
+  let cardAlpha = 1;
+  let slideOffset = 0;
+  let constructionProgress = 1;
+  let explanationAlpha = 1;
+
+  if (stage === 'INTRODUCTION') {
+    const e = easeOutCubic(stageProgress);
+    cardAlpha = e;
+    slideOffset = (1 - e) * 18;
+    constructionProgress = 0;
+    explanationAlpha = 0;
+  } else if (stage === 'CONSTRUCTION') {
+    cardAlpha = 1;
+    constructionProgress = clamp01(stageProgress);
+    explanationAlpha = clamp01((stageProgress - 0.7) / 0.3);
+  } else if (stage === 'EXPLANATION') {
+    cardAlpha = 1;
+    constructionProgress = 1;
+    explanationAlpha = easeOutCubic(stageProgress);
+  } else if (stage === 'DISPLAY') {
+    cardAlpha = 1;
+    constructionProgress = 1;
+    explanationAlpha = 1;
+  } else {
+    const e = easeInOutCubic(stageProgress);
+    cardAlpha = 1 - e;
+    if (concept.transitionBehaviour === 'crossfade-slide') slideOffset = -e * 20;
+    else if (concept.transitionBehaviour === 'radial-dissolve') slideOffset = e * 8;
+    constructionProgress = 1;
+    explanationAlpha = 1 - e;
+  }
+
+  // ── LEFT WING: Animated Mathematical Diagram Container [64..700, 64..724] ──
+  ctx.fillStyle = 'rgba(26, 28, 32, 0.88)';
+  ctx.strokeStyle = 'rgba(255, 177, 94, 0.55)';
+  ctx.lineWidth = 2.5;
+  drawRoundedRect(ctx, 64, 64, 636, 660, 16);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.save();
+  drawRoundedRect(ctx, 64, 64, 636, 660, 16);
+  ctx.clip();
+  ctx.globalAlpha = clamp01(cardAlpha);
+  ctx.translate(0, slideOffset);
+
+  ctx.fillStyle = '#FF7A00';
+  ctx.fillRect(64, 64, 636, 54);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '800 24px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(concept.title, 88, 91);
+
+  ctx.textAlign = 'right';
+  ctx.font = '700 18px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillText(
+    `${String(conceptIndex + 1).padStart(2, '0')} / ${String(totalConcepts).padStart(2, '0')}`,
+    676,
+    91,
+  );
+
+  // Diagram scaled proportionally (1.14x) and centered inside left wing [80..684, 132..704]
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(80, 132, 604, 572);
+  ctx.clip();
+  ctx.translate(34, -44);
+  ctx.scale(1.14, 1.14);
+  drawConceptDiagram(ctx, concept, constructionProgress);
+  ctx.restore();
+  ctx.restore();
+
+  // ── RIGHT WING: Formula Card, Step Progress, Annotation & Controls ──────
+  ctx.fillStyle = 'rgba(26, 28, 32, 0.88)';
+  ctx.strokeStyle = 'rgba(255, 177, 94, 0.55)';
+  ctx.lineWidth = 2.5;
+  drawRoundedRect(ctx, 1474, 64, 636, 764, 16);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.save();
+  drawRoundedRect(ctx, 1474, 64, 636, 764, 16);
+  ctx.clip();
+  ctx.globalAlpha = clamp01(cardAlpha * Math.max(0.55, explanationAlpha));
+  ctx.translate(0, slideOffset);
+
+  ctx.fillStyle = '#FF7A00';
+  ctx.fillRect(1474, 64, 636, 54);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '800 22px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`INTERACTIVE CONCEPT · ${stage}`, 1498, 91);
+
+  // Key Relationship Box
+  ctx.fillStyle = '#23252A';
+  ctx.strokeStyle = '#FF7A00';
+  ctx.lineWidth = 2.5;
+  drawRoundedRect(ctx, 1502, 148, 580, 270, 14);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#FFB15E';
+  ctx.font = '700 19px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillText('KEY RELATIONSHIP', 1532, 186);
+
+  ctx.fillStyle = '#FFFFFF';
+  fitMonospaceText(
+    ctx,
+    concept.formula,
+    1532,
+    272,
+    520,
+    800,
+    concept.formula.length > 16 ? 38 : 50,
+    24,
+  );
+
+  ctx.fillStyle = '#FF7A00';
+  fitMonospaceText(ctx, concept.secondaryFormula, 1532, 356, 520, 700, 26, 17);
+
+  // Active Step & Progress Bar
+  const activeStep =
+    concept.animationSequence.find(
+      (s) => constructionProgress >= s.start && constructionProgress <= s.end,
+    ) ?? concept.animationSequence[concept.animationSequence.length - 1];
+
+  ctx.fillStyle = '#FFF8F0';
+  fitMonospaceText(
+    ctx,
+    stage === 'DISPLAY' ? 'Concept complete · Select any topic below' : activeStep.label,
+    1502,
+    468,
+    580,
+    700,
+    22,
+    16,
+  );
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  drawRoundedRect(ctx, 1502, 502, 580, 12, 6);
+  ctx.fill();
+  ctx.fillStyle = '#FF7A00';
+  drawRoundedRect(ctx, 1502, 502, Math.max(12, 580 * constructionProgress), 12, 6);
+  ctx.fill();
+
+  // Explanatory Annotation
+  ctx.fillStyle = '#23252A';
+  ctx.fillRect(1502, 558, 580, 120);
+  ctx.fillStyle = '#FF7A00';
+  ctx.fillRect(1502, 558, 8, 120);
+  ctx.fillStyle = '#FFF8F0';
+  fitMonospaceText(ctx, concept.annotation, 1530, 618, 530, 600, 21, 15);
+
+  // Preserved Trigonometric / Quadratic hint
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '700 19px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillText('x = (−b ± √(b² − 4ac)) / 2a   ·   sin²θ + cos²θ = 1', 1502, 742);
+
+  ctx.restore();
+
+  // Wipe-grid transition overlay inside right & left wings
+  if (stage === 'TRANSITION' && concept.transitionBehaviour === 'wipe-grid') {
+    const e = easeInOutCubic(stageProgress);
+    ctx.fillStyle = `rgba(24, 25, 27, ${e * 0.85})`;
+    ctx.fillRect(64, 64, 636 * e, 660);
+    ctx.fillRect(1474, 64, 636 * e, 764);
+  }
+
+  // Interactive Concept Controls (right wing bottom, clear of Sasha)
+  for (const ctrl of MAIN_BOARD_CONTROLS) {
+    const isActive = ctrl.action.type === 'select' && ctrl.action.index === conceptIndex;
+    const isHovered = hoveredControlId === ctrl.action.id;
+    const isPlayPause = ctrl.action.type === 'togglePause';
+
+    ctx.fillStyle = isActive
+      ? '#FF7A00'
+      : isHovered
+        ? '#36291F'
+        : isPlayPause
+          ? '#E86500'
+          : '#222429';
+    ctx.strokeStyle = isActive || isHovered ? '#FFB15E' : 'rgba(255, 177, 94, 0.5)';
+    ctx.lineWidth = isActive || isHovered ? 2.5 : 1.5;
+    drawRoundedRect(ctx, ctrl.x, ctrl.y, ctrl.w, ctrl.h, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = isActive || isPlayPause ? '#FFFFFF' : '#FFF8F0';
+    ctx.font =
+      ctrl.action.type === 'prev' || ctrl.action.type === 'next'
+        ? '800 26px ui-monospace, SFMono-Regular, Menlo, monospace'
+        : '700 18px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const label = isPlayPause ? (paused ? 'PLAY' : 'PAUSE') : ctrl.shortLabel;
+    ctx.fillText(label, ctrl.x + ctrl.w * 0.5, ctrl.y + ctrl.h * 0.5 + 1, ctrl.w - 16);
+  }
+
+  ctx.restore();
 }
 
 export function createEducationalBoard(): EducationalBoardHandle {
   const group = new THREE.Group();
-  // Mounted prominently on the rear wall behind Sasha
-  group.position.set(0, 1.62, -5.02);
+  // Mounted prominently, centered horizontally, and clear of the ±3.55m oak beams
+  group.position.set(
+    CLASSROOM_LAYOUT.boards.main.x,
+    CLASSROOM_LAYOUT.boards.main.y,
+    CLASSROOM_LAYOUT.boards.main.z,
+  );
+  group.scale.setScalar(0.92);
 
   const disposables: Array<{ dispose: () => void }> = [];
 
   // Shared PBR Materials (calibrated satin-matte frames & controlled orange metals)
   const outerWhiteMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.42,
-    metalness: 0.06,
+    roughness: 0.44,
+    metalness: 0.05,
+    envMapIntensity: 0.65,
   });
   const warmMat = new THREE.MeshStandardMaterial({
     color: 0xfff8f0,
     roughness: 0.64,
     metalness: 0.03,
+    envMapIntensity: 0.55,
   });
   const deepOrangeMat = new THREE.MeshStandardMaterial({
     color: 0xe86500,
@@ -424,19 +647,26 @@ export function createEducationalBoard(): EducationalBoardHandle {
     roughness: 0.38,
     metalness: 0.28,
   });
+  const innerRevealMat = new THREE.MeshStandardMaterial({
+    color: 0x121212,
+    roughness: 0.88,
+    metalness: 0.05,
+    envMapIntensity: 0.15,
+  });
   disposables.push(
     outerWhiteMat,
     warmMat,
     deepOrangeMat,
     primaryOrangeMat,
     highlightOrangeMat,
+    innerRevealMat,
   );
 
   // ── LAYER 1: Thick Outer Architectural Frame with Beveled Edges ──────────
-  const l1OuterW = 6.32;
-  const l1OuterH = 3.36;
-  const l1InnerW = 5.84;
-  const l1InnerH = 2.88;
+  const l1OuterW = 7.28;
+  const l1OuterH = 3.96;
+  const l1InnerW = 6.8;
+  const l1InnerH = 3.48;
   const l1Shape = makeFrameShape(l1OuterW, l1OuterH, l1InnerW, l1InnerH);
   const l1Geo = new THREE.ExtrudeGeometry(l1Shape, {
     depth: 0.12,
@@ -453,10 +683,10 @@ export function createEducationalBoard(): EducationalBoardHandle {
   disposables.push(l1Geo);
 
   // ── LAYER 2: Secondary Geometric Frame with Mathematical Subdivisions ────
-  const l2OuterW = 5.9;
-  const l2OuterH = 2.94;
-  const l2InnerW = 5.64;
-  const l2InnerH = 2.68;
+  const l2OuterW = 6.86;
+  const l2OuterH = 3.54;
+  const l2InnerW = 6.6;
+  const l2InnerH = 3.28;
   const l2Shape = makeFrameShape(l2OuterW, l2OuterH, l2InnerW, l2InnerH);
   const l2Geo = new THREE.ExtrudeGeometry(l2Shape, {
     depth: 0.07,
@@ -483,11 +713,11 @@ export function createEducationalBoard(): EducationalBoardHandle {
   let idx = 0;
 
   for (let i = 0; i < hCount; i++) {
-    const x = -2.6 + (i / (hCount - 1)) * 5.2;
+    const x = -3.08 + (i / (hCount - 1)) * 6.16;
     const isMajor = i % 4 === 0;
     const sy = isMajor ? 1.35 : 0.85;
     for (const ySign of [-1, 1]) {
-      dummy.position.set(x, ySign * 1.405, 0.045);
+      dummy.position.set(x, ySign * 1.705, 0.045);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(isMajor ? 1.4 : 1.0, sy, 1.0);
       dummy.updateMatrix();
@@ -495,11 +725,11 @@ export function createEducationalBoard(): EducationalBoardHandle {
     }
   }
   for (let i = 0; i < vCount; i++) {
-    const y = -1.16 + (i / (vCount - 1)) * 2.32;
+    const y = -1.46 + (i / (vCount - 1)) * 2.92;
     const isMajor = i % 2 === 0;
     const sy = isMajor ? 1.3 : 0.85;
     for (const xSign of [-1, 1]) {
-      dummy.position.set(xSign * 2.885, y, 0.045);
+      dummy.position.set(xSign * 3.365, y, 0.045);
       dummy.rotation.set(0, 0, Math.PI * 0.5);
       dummy.scale.set(isMajor ? 1.3 : 1.0, sy, 1.0);
       dummy.updateMatrix();
@@ -507,6 +737,8 @@ export function createEducationalBoard(): EducationalBoardHandle {
     }
   }
   ribInstanced.instanceMatrix.needsUpdate = true;
+  ribInstanced.castShadow = true;
+  ribInstanced.receiveShadow = true;
   group.add(ribInstanced);
   disposables.push(ribGeo);
 
@@ -515,54 +747,135 @@ export function createEducationalBoard(): EducationalBoardHandle {
   const vRulerTex = createVerticalRulerTexture();
   const hRulerMat = new THREE.MeshStandardMaterial({
     map: hRulerTex,
-    roughness: 0.42,
-    metalness: 0.14,
+    roughness: 0.44,
+    metalness: 0.12,
+    envMapIntensity: 0.5,
   });
   const vRulerMat = new THREE.MeshStandardMaterial({
     map: vRulerTex,
-    roughness: 0.42,
-    metalness: 0.14,
+    roughness: 0.44,
+    metalness: 0.12,
+    envMapIntensity: 0.5,
   });
-  const l3OuterW = 5.68;
-  const l3InnerW = 5.44;
-  const l3InnerH = 2.48;
+  const l3OuterW = 6.64;
+  const l3InnerW = 6.4;
+  const l3InnerH = 3.08;
 
   const topStripGeo = new THREE.BoxGeometry(l3OuterW, 0.12, 0.035);
   const sideStripGeo = new THREE.BoxGeometry(0.12, l3InnerH, 0.035);
   const topStrip = new THREE.Mesh(topStripGeo, hRulerMat);
   topStrip.position.set(0, l3InnerH * 0.5 + 0.06, -0.045);
+  topStrip.castShadow = true;
+  topStrip.receiveShadow = true;
   const botStrip = new THREE.Mesh(topStripGeo, hRulerMat);
   botStrip.position.set(0, -l3InnerH * 0.5 - 0.06, -0.045);
+  botStrip.castShadow = true;
+  botStrip.receiveShadow = true;
   const leftStrip = new THREE.Mesh(sideStripGeo, vRulerMat);
   leftStrip.position.set(-l3InnerW * 0.5 - 0.06, 0, -0.045);
+  leftStrip.castShadow = true;
+  leftStrip.receiveShadow = true;
   const rightStrip = new THREE.Mesh(sideStripGeo, vRulerMat);
   rightStrip.position.set(l3InnerW * 0.5 + 0.06, 0, -0.045);
-  group.add(topStrip, botStrip, leftStrip, rightStrip);
-  disposables.push(hRulerTex, vRulerTex, hRulerMat, vRulerMat, topStripGeo, sideStripGeo);
+  rightStrip.castShadow = true;
+  rightStrip.receiveShadow = true;
+
+  // Recessed shadow-reveal perimeter trim bridging Layer 3 to Layer 4
+  const revealShape = makeFrameShape(
+    l3InnerW + 0.04,
+    l3InnerH + 0.04,
+    l3InnerW - 0.015,
+    l3InnerH - 0.015,
+  );
+  const revealGeo = new THREE.ExtrudeGeometry(revealShape, {
+    depth: 0.022,
+    bevelEnabled: false,
+  });
+  const revealMesh = new THREE.Mesh(revealGeo, innerRevealMat);
+  revealMesh.position.z = -0.072;
+  revealMesh.receiveShadow = true;
+
+  group.add(topStrip, botStrip, leftStrip, rightStrip, revealMesh);
+  disposables.push(
+    hRulerTex,
+    vRulerTex,
+    hRulerMat,
+    vRulerMat,
+    topStripGeo,
+    sideStripGeo,
+    revealGeo,
+  );
 
   // ── LAYER 4: Recessed Inner Display Surface (Low-Glare Matte) ───────────
-  const displayTex = createDisplayTexture();
-  const displayGeo = new THREE.PlaneGeometry(l3InnerW + 0.04, l3InnerH + 0.04);
+  const baseCanvas = createBaseSlateCanvas();
+  const baseBumpTex = new THREE.CanvasTexture(baseCanvas);
+  baseBumpTex.minFilter = THREE.LinearMipmapLinearFilter;
+  baseBumpTex.generateMipmaps = true;
+
+  const displayCanvas = document.createElement('canvas');
+  displayCanvas.width = baseCanvas.width;
+  displayCanvas.height = baseCanvas.height;
+  const displayCtx = displayCanvas.getContext('2d');
+  const displayTex = new THREE.CanvasTexture(displayCanvas);
+  displayTex.colorSpace = THREE.SRGBColorSpace;
+  displayTex.minFilter = THREE.LinearMipmapLinearFilter;
+  displayTex.magFilter = THREE.LinearFilter;
+  displayTex.generateMipmaps = true;
+  displayTex.anisotropy = 8;
+
+  const displayW = l3InnerW + 0.04;
+  const displayH = l3InnerH + 0.04;
+  const displayGeo = new THREE.PlaneGeometry(displayW, displayH);
   const displayMat = new THREE.MeshStandardMaterial({
     map: displayTex,
-    bumpMap: displayTex,
-    bumpScale: 0.002,
+    bumpMap: baseBumpTex,
+    bumpScale: 0.0025,
     roughness: 0.92,
     metalness: 0.0,
+    envMapIntensity: 0.08,
   });
   const displayMesh = new THREE.Mesh(displayGeo, displayMat);
   displayMesh.position.z = -0.075;
   displayMesh.receiveShadow = true;
 
-  // Rear wall-mount chassis connecting board flush to rear wall (z = -5.2)
-  const mountGeo = new THREE.BoxGeometry(6.28, 3.32, 0.12);
+  // Invisible 3D raycast hit targets for interactive concept controls on the Main Board
+  const hitMat = new THREE.MeshBasicMaterial({
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+  });
+  disposables.push(hitMat);
+  const controlHitTargets: THREE.Mesh[] = [];
+  for (const ctrl of MAIN_BOARD_CONTROLS) {
+    const w3d = (ctrl.w / 2176) * displayW;
+    const h3d = (ctrl.h / 1054) * displayH;
+    const x3d = ((ctrl.x + ctrl.w * 0.5) / 2176 - 0.5) * displayW;
+    const y3d = (0.5 - (ctrl.y + ctrl.h * 0.5) / 1054) * displayH;
+    const hitGeo = new THREE.PlaneGeometry(w3d, h3d);
+    const hitMesh = new THREE.Mesh(hitGeo, hitMat);
+    hitMesh.position.set(x3d, y3d, -0.066);
+    hitMesh.userData.noticeAction = ctrl.action;
+    group.add(hitMesh);
+    controlHitTargets.push(hitMesh);
+    disposables.push(hitGeo);
+  }
+
+  // Subtle overhead warm-white wash aimed evenly at the matte blackboard surface
+  const boardWash = new THREE.SpotLight(0xfff7ed, 0.58, 4.4, Math.PI * 0.36, 0.92, 1.5);
+  boardWash.position.set(0, 1.92, 1.28);
+  boardWash.target.position.set(0, -0.04, -0.075);
+  group.add(boardWash, boardWash.target);
+
+  // Rear wall-mount chassis connecting board flush to rear wall (z = -5.20)
+  // Back face: -5.00 + (-0.14 - 0.06) = -5.20; front face: -5.08 (clear of displayMesh at -5.075)
+  const mountGeo = new THREE.BoxGeometry(7.24, 3.92, 0.12);
   const mountMesh = new THREE.Mesh(mountGeo, outerWhiteMat);
-  mountMesh.position.z = -0.135;
+  mountMesh.position.z = -0.14;
   mountMesh.castShadow = true;
   mountMesh.receiveShadow = true;
 
   group.add(displayMesh, mountMesh);
-  disposables.push(displayTex, displayGeo, displayMat, mountGeo);
+  disposables.push(baseBumpTex, displayTex, displayGeo, displayMat, mountGeo);
 
   // ── Detailed Corner Joints & Precision Hex-Bolt Hardware ─────────────────
   const bracketGeo = new THREE.BoxGeometry(0.36, 0.36, 0.19);
@@ -588,22 +901,27 @@ export function createEducationalBoard(): EducationalBoardHandle {
   disposables.push(bracketGeo, capGeo, boltGeo);
 
   // ── Two-Tier Precision Instrument Ledge / Stylus Tray ────────────────────
-  const trayBaseGeo = new THREE.BoxGeometry(4.4, 0.06, 0.22);
-  const trayLipGeo = new THREE.BoxGeometry(4.46, 0.035, 0.04);
+  const trayBaseGeo = new THREE.BoxGeometry(5.2, 0.06, 0.22);
+  const trayLipGeo = new THREE.BoxGeometry(5.26, 0.035, 0.04);
   const trayEndGeo = new THREE.BoxGeometry(0.08, 0.09, 0.24);
 
   const trayBase = new THREE.Mesh(trayBaseGeo, warmMat);
   trayBase.position.set(0, -l1OuterH * 0.5 - 0.04, 0.11);
   trayBase.castShadow = true;
+  trayBase.receiveShadow = true;
 
   const trayLip = new THREE.Mesh(trayLipGeo, primaryOrangeMat);
   trayLip.position.set(0, -l1OuterH * 0.5 - 0.02, 0.22);
+  trayLip.castShadow = true;
+  trayLip.receiveShadow = true;
 
   const leftEnd = new THREE.Mesh(trayEndGeo, deepOrangeMat);
-  leftEnd.position.set(-2.22, -l1OuterH * 0.5 - 0.03, 0.11);
+  leftEnd.position.set(-2.62, -l1OuterH * 0.5 - 0.03, 0.11);
+  leftEnd.castShadow = true;
 
   const rightEnd = new THREE.Mesh(trayEndGeo, deepOrangeMat);
-  rightEnd.position.set(2.22, -l1OuterH * 0.5 - 0.03, 0.11);
+  rightEnd.position.set(2.62, -l1OuterH * 0.5 - 0.03, 0.11);
+  rightEnd.castShadow = true;
 
   // Two precision mathematical styluses resting on the instrument tray
   const stylusGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.28, 8);
@@ -624,7 +942,7 @@ export function createEducationalBoard(): EducationalBoardHandle {
   );
   let vIdx = 0;
   for (let i = 0; i < 8; i++) {
-    const x = -2.35 + (i / 7) * 4.7;
+    const x = -2.85 + (i / 7) * 5.7;
     for (const ySign of [-1, 1]) {
       dummy.position.set(x, ySign * (l1OuterH * 0.5 - 0.075), 0.125);
       dummy.rotation.set(Math.PI * 0.5, 0, 0);
@@ -639,8 +957,8 @@ export function createEducationalBoard(): EducationalBoardHandle {
   const chamferGeo = new THREE.BoxGeometry(0.11, 0.11, 0.025);
   const chamferInst = new THREE.InstancedMesh(chamferGeo, highlightOrangeMat, 4);
   let cIdx = 0;
-  for (const cx of [-2.72, 2.72]) {
-    for (const cy of [-1.24, 1.24]) {
+  for (const cx of [-3.2, 3.2]) {
+    for (const cy of [-1.54, 1.54]) {
       dummy.position.set(cx, cy, -0.025);
       dummy.rotation.set(0, 0, Math.PI * 0.25);
       dummy.scale.set(1, 1, 1);
@@ -655,7 +973,7 @@ export function createEducationalBoard(): EducationalBoardHandle {
   const gradInst = new THREE.InstancedMesh(gradGeo, primaryOrangeMat, 24);
   let gIdx = 0;
   for (let i = 0; i < 12; i++) {
-    const x = -2.65 + (i / 11) * 5.3;
+    const x = -3.1 + (i / 11) * 6.2;
     for (const ySign of [-1, 1]) {
       dummy.position.set(x, ySign * (l1OuterH * 0.5 - 0.015), 0.115);
       dummy.rotation.set(0, 0, 0);
@@ -687,8 +1005,139 @@ export function createEducationalBoard(): EducationalBoardHandle {
     gradGeo,
   );
 
+  // Coordinated single-timeline animation controller (migrated from NoticeBoard)
+  let conceptIndex = 0;
+  let stageElapsed = 0;
+  let paused = false;
+  let hoveredControlId: string | null = null;
+  let dirty = true;
+  let paintAccumulator = 0;
+  let lastStage: NoticeStage = 'INTRODUCTION';
+  const listeners = new Set<(state: NoticeBoardState) => void>();
+
+  const getState = (): NoticeBoardState => {
+    const c = MATH_CONCEPTS[conceptIndex];
+    return {
+      index: conceptIndex,
+      total: MATH_CONCEPTS.length,
+      conceptId: c.id,
+      title: c.title,
+      shortTitle: c.shortTitle,
+      stage: lastStage,
+      paused,
+    };
+  };
+
+  const emitState = () => {
+    const snapshot = getState();
+    listeners.forEach((fn) => fn(snapshot));
+  };
+
+  const drawCurrent = (reducedMotion: boolean) => {
+    if (!displayCtx) return;
+    const concept = MATH_CONCEPTS[conceptIndex];
+    const resolved = reducedMotion
+      ? { stage: 'DISPLAY' as NoticeStage, progress: 1 }
+      : resolveStageAtTime(concept, stageElapsed);
+
+    if (resolved.stage !== lastStage) {
+      lastStage = resolved.stage;
+    }
+
+    renderMainBoardFrame(
+      displayCtx,
+      baseCanvas,
+      concept,
+      conceptIndex,
+      MATH_CONCEPTS.length,
+      resolved.stage,
+      resolved.progress,
+      paused,
+      hoveredControlId,
+    );
+    displayTex.needsUpdate = true;
+    dirty = false;
+  };
+
+  const jumpToConcept = (nextIdx: number) => {
+    const total = MATH_CONCEPTS.length;
+    conceptIndex = ((nextIdx % total) + total) % total;
+    const d = MATH_CONCEPTS[conceptIndex].stageDurations;
+    stageElapsed = paused ? d.introduction + d.construction + d.explanation : 0;
+    paintAccumulator = 0;
+    lastStage = paused ? 'DISPLAY' : 'INTRODUCTION';
+    dirty = true;
+    emitState();
+  };
+
+  drawCurrent(false);
+
   return {
     group,
-    dispose: () => disposables.forEach((d) => d.dispose()),
+    controlHitTargets,
+    update: (dt: number, reducedMotion: boolean) => {
+      if (reducedMotion) {
+        if (dirty) drawCurrent(true);
+        return;
+      }
+
+      if (!paused) {
+        stageElapsed += dt;
+        const concept = MATH_CONCEPTS[conceptIndex];
+        const { stage, totalDuration } = resolveStageAtTime(concept, stageElapsed);
+
+        if (stageElapsed >= totalDuration) {
+          stageElapsed -= totalDuration;
+          conceptIndex = (conceptIndex + 1) % MATH_CONCEPTS.length;
+          paintAccumulator = 0;
+          lastStage = 'INTRODUCTION';
+          dirty = true;
+          emitState();
+        } else if (stage !== 'DISPLAY') {
+          paintAccumulator += dt;
+          if (paintAccumulator >= 1 / 45) {
+            paintAccumulator = 0;
+            dirty = true;
+          }
+        } else if (lastStage !== 'DISPLAY') {
+          dirty = true;
+        }
+      }
+
+      if (dirty) {
+        drawCurrent(false);
+      }
+    },
+    selectConcept: (index: number) => jumpToConcept(index),
+    setHoveredControl: (actionId: string | null) => {
+      if (hoveredControlId === actionId) return;
+      hoveredControlId = actionId;
+      dirty = true;
+    },
+    next: () => jumpToConcept(conceptIndex + 1),
+    prev: () => jumpToConcept(conceptIndex - 1),
+    setPaused: (nextPaused: boolean) => {
+      if (paused === nextPaused) return;
+      paused = nextPaused;
+      dirty = true;
+      emitState();
+    },
+    togglePause: () => {
+      paused = !paused;
+      dirty = true;
+      emitState();
+    },
+    getState,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      listener(getState());
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    dispose: () => {
+      listeners.clear();
+      disposables.forEach((d) => d.dispose());
+    },
   };
 }

@@ -7,10 +7,13 @@
  *   auth    — "Back to home" (closes the dead-end in the flow)
  *   app     — Generate Lesson CTA + user identity + sign out
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { AnimatePresence } from 'framer-motion';
 import Logo from './ui/Logo';
 import Button from './ui/Button';
-import { LogoutIcon, MenuIcon, PlusIcon, XIcon } from './IconComponents';
+import CornerMenuButton from './ui/CornerMenuButton';
+import CornerNavPanel from './ui/CornerNavPanel';
+import { LogoutIcon, PlusIcon } from './IconComponents';
 
 export type AppHeaderVariant = 'landing' | 'auth' | 'app';
 
@@ -23,6 +26,8 @@ interface AppHeaderProps {
   variant: AppHeaderVariant;
   /** Brand click: landing scrolls top; auth/app return to the landing view. */
   onBrandClick: () => void;
+  /** landing variant: opens the auth / learning platform flow. */
+  onGetStarted?: () => void;
   /** app variant: opens the lesson generator. */
   onGenerateLesson?: () => void;
   /** app variant: the signed-in user, rendered as initials + name. */
@@ -33,28 +38,137 @@ interface AppHeaderProps {
   onSignOut?: () => void;
 }
 
-const NAV_LINKS: { label: string; href: string }[] = [
-  { label: 'How It Works', href: '#how' },
-  { label: 'Topics', href: '#topics' },
-  { label: 'About', href: '#about' },
-];
-
 export default function AppHeader({
   variant,
   onBrandClick,
+  onGetStarted,
   onGenerateLesson,
   user,
   onOpenProfile,
   onSignOut,
 }: AppHeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuBtnRef = useRef<HTMLButtonElement | null>(null);
+  const menuPanelRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (variant !== 'landing' || !menuOpen) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+        menuBtnRef.current?.focus();
+      }
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (
+        menuPanelRef.current?.contains(target) ||
+        menuBtnRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setMenuOpen(false);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [variant, menuOpen]);
+
+  // Landing uses a premium floating navigation header on desktop and CornerMenu on mobile.
+  if (variant === 'landing') {
+    return (
+      <>
+        <header className="pointer-events-none fixed top-3 sm:top-4 inset-x-3 sm:inset-x-6 z-40">
+          <div className="pointer-events-auto mx-auto max-w-[1160px] flex items-center justify-between gap-4 rounded-2xl bg-[#FFFFFF] border border-[#E8DFD5] px-4 sm:px-6 py-2.5 shadow-[0_14px_36px_-14px_rgba(42,31,23,0.18)]">
+            <button
+              type="button"
+              onClick={onBrandClick}
+              className="shrink-0 flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00] rounded-lg"
+              aria-label="Learn With Sasha home"
+            >
+              <Logo size={34} />
+            </button>
+
+            <nav
+              aria-label="Primary navigation"
+              className="hidden md:flex items-center gap-5 lg:gap-7 text-[13.5px] font-semibold text-[#3D2E22] whitespace-nowrap"
+            >
+              <a
+                href="#topics"
+                className="py-1 hover:text-[#FF7A00] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00] rounded-md"
+              >
+                Courses
+              </a>
+              <a
+                href="#how"
+                className="py-1 hover:text-[#FF7A00] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00] rounded-md"
+              >
+                How It Works
+              </a>
+              <a
+                href="#about"
+                className="py-1 hover:text-[#FF7A00] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00] rounded-md"
+              >
+                Pricing
+              </a>
+              <a
+                href="#how"
+                className="py-1 hover:text-[#FF7A00] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00] rounded-md"
+              >
+                For Parents
+              </a>
+              {onGetStarted && (
+                <button
+                  type="button"
+                  onClick={onGetStarted}
+                  className="inline-flex items-center justify-center rounded-xl bg-[#FF7A00] hover:bg-[#E86500] px-4 py-2 text-[13px] font-extrabold text-[#FFFFFF] shadow-[0_6px_16px_-6px_rgba(232,101,0,0.45)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00]"
+                >
+                  Get Started
+                </button>
+              )}
+            </nav>
+
+            <div className="md:hidden">
+              <CornerMenuButton
+                ref={menuBtnRef}
+                open={menuOpen}
+                controlsId="lws-corner-nav-panel"
+                inline
+                onClick={() => setMenuOpen((o) => !o)}
+              />
+            </div>
+          </div>
+        </header>
+
+        <AnimatePresence>
+          {menuOpen && (
+            <CornerNavPanel
+              ref={menuPanelRef}
+              id="lws-corner-nav-panel"
+              onClose={() => {
+                setMenuOpen(false);
+                menuBtnRef.current?.focus();
+              }}
+              onScrollTop={onBrandClick}
+              onGetStarted={onGetStarted}
+            />
+          )}
+        </AnimatePresence>
+      </>
+    );
+  }
 
   // Marketing header mirrors the hero's container math exactly: the hero grid
   // is max-w-1200 inside 24px section padding, so a 1248px row with 24px
   // gutters puts the logo on the very same left edge at every viewport width.
   // The dashboard uses its wider grid with matching gutters.
   const containerClass =
-    variant === 'app' ? 'max-w-[1320px] px-4 sm:px-6' : 'max-w-[1248px] px-6';
+    variant === 'app' ? 'max-w-[1320px] px-3 sm:px-6' : 'max-w-[1248px] px-4 sm:px-6';
 
   return (
     <header className="lws-header">
@@ -69,29 +183,8 @@ export default function AppHeader({
           <Logo size={36} />
         </button>
 
-        {/* Cell 2 — section nav (landing, desktop). The wrapper is ALWAYS
-            rendered so the grid's centre cell exists at every breakpoint. */}
-        <div className="lws-header-navcell">
-          {variant === 'landing' && (
-            <nav className="lws-site-nav" aria-label="Section">
-              {NAV_LINKS.map((link, idx) => (
-                <a
-                  key={link.href}
-                  href={link.href}
-                  className="lws-site-nav-link inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00] focus-visible:ring-offset-1"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="font-mono text-[10px] font-bold text-[#FF7A00]/80"
-                  >
-                    0{idx + 1}
-                  </span>
-                  <span>{link.label}</span>
-                </a>
-              ))}
-            </nav>
-          )}
-        </div>
+        {/* Cell 2 — centre spacer so auth/app actions stay pinned right. */}
+        <div className="lws-header-navcell" />
 
         {/* Cell 3 — contextual actions, pinned right. */}
         <div className="lws-header-actions">
@@ -149,47 +242,8 @@ export default function AppHeader({
               </Button>
             </>
           )}
-
-          {/* Mobile menu toggle (landing only). */}
-          {variant === 'landing' && (
-            <button
-              type="button"
-              className="lws-site-menubtn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00]"
-              aria-label={menuOpen ? 'Close menu' : 'Open menu'}
-              aria-expanded={menuOpen}
-              onClick={() => setMenuOpen((o) => !o)}
-            >
-              {menuOpen ? (
-                <XIcon width={20} height={20} />
-              ) : (
-                <MenuIcon width={20} height={20} />
-              )}
-            </button>
-          )}
         </div>
       </div>
-
-      {/* Mobile dropdown of section links (landing only). */}
-      {variant === 'landing' && menuOpen && (
-        <nav className="lws-site-mobile-nav" aria-label="Section (mobile)">
-          {NAV_LINKS.map((link, idx) => (
-            <a
-              key={link.href}
-              href={link.href}
-              className="lws-site-mobile-link inline-flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF7A00]"
-              onClick={() => setMenuOpen(false)}
-            >
-              <span
-                aria-hidden="true"
-                className="font-mono text-[10px] font-bold text-[#FF7A00]"
-              >
-                0{idx + 1}
-              </span>
-              <span>{link.label}</span>
-            </a>
-          ))}
-        </nav>
-      )}
     </header>
   );
 }

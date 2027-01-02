@@ -1,48 +1,41 @@
 /**
- * ClassroomFurniture (Level 7 — Mathematical Classroom Desk)
+ * ClassroomFurniture (Phase 8 — Light Oak Desks, Teal/Orange Chairs & Stationery)
  *
- * Upgrades ONLY the classroom desk at [2.95, -1.6, 1.35] into a multi-layer
- * precision-engineered 3D mathematical desk (beveled perimeter, Cartesian grid
- * & coordinate-arrow surface engravings, instanced border subdivisions,
- * under-shelf, angled leg supports, geometric cross-bracing, and metallic
- * structural joints), while preserving the Level 1 bench structure.
+ * Refines student desks, classroom chairs, and desk accessories to realistic
+ * classroom proportions:
+ *   - Desk: 1.20 W × 0.65 D × 0.75 H (light oak tabletop + neutral metal frame)
+ *   - Chair: 0.45 seat height, ~0.85 overall height (teal or orange accent + metal frame)
+ *   - Accessories: textbooks, lined notebooks, wooden pencils, ruler/set-square,
+ *     eraser, and pencil cup resting flush on the desk surface (y = 0.75).
  */
 import * as THREE from 'three';
+
+export interface ClassroomFurnitureOptions {
+  chairColor?: 'teal' | 'orange';
+  stationeryVariant?: 0 | 1 | 2;
+  chairOffsetX?: number;
+  chairYaw?: number;
+}
 
 export interface ClassroomFurnitureHandle {
   group: THREE.Group;
   dispose: () => void;
 }
 
-function makeBeveledFrameShape(
-  outerW: number,
-  outerD: number,
-  innerW: number,
-  innerD: number,
-) {
-  const shape = new THREE.Shape();
-  const ow = outerW * 0.5;
-  const od = outerD * 0.5;
-  shape.moveTo(-ow, -od);
-  shape.lineTo(ow, -od);
-  shape.lineTo(ow, od);
-  shape.lineTo(-ow, od);
-  shape.closePath();
+export const FURNITURE_DIMENSIONS = {
+  desk: {
+    width: 1.2,
+    depth: 0.65,
+    height: 0.75,
+  },
+  chair: {
+    seatHeight: 0.45,
+    overallHeight: 0.85,
+  },
+} as const;
 
-  const hole = new THREE.Path();
-  const iw = innerW * 0.5;
-  const id = innerD * 0.5;
-  hole.moveTo(-iw, -id);
-  hole.lineTo(iw, -id);
-  hole.lineTo(iw, id);
-  hole.lineTo(-iw, id);
-  hole.closePath();
-  shape.holes.push(hole);
-  return shape;
-}
-
-function createDeskEngravingTexture(): THREE.CanvasTexture {
-  const w = 1024;
+function createLightOakTexture(): THREE.CanvasTexture {
+  const w = 512;
   const h = 512;
   const canvas = document.createElement('canvas');
   canvas.width = w;
@@ -50,117 +43,37 @@ function createDeskEngravingTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d');
 
   if (ctx) {
-    // Crisp white architectural work surface
-    ctx.fillStyle = '#FFFFFF';
+    // Warm light oak base
+    ctx.fillStyle = '#DFC39B';
     ctx.fillRect(0, 0, w, h);
 
-    // Repeating mathematical border pattern
-    ctx.strokeStyle = '#FF9D42';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(14, 14, w - 28, h - 28);
-    ctx.strokeStyle = '#EAEAEA';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(26, 26, w - 52, h - 52);
+    // Subtle plank/grain bands
+    for (let y = 0; y < h; y += 2) {
+      const wave = Math.sin(y * 0.045) * 6 + Math.cos(y * 0.13) * 3;
+      const shade = 210 + Math.round(Math.sin(y * 0.09) * 10 + (wave % 6));
+      ctx.fillStyle = `rgba(${shade}, ${Math.round(shade * 0.82)}, ${Math.round(shade * 0.6)}, 0.16)`;
+      ctx.fillRect(0, y, w, 2);
+    }
 
-    for (let x = 32; x <= w - 32; x += 32) {
+    // Fine longitudinal oak grain streaks
+    ctx.lineWidth = 1.2;
+    for (let i = 0; i < 90; i++) {
+      const y = (i / 90) * h;
+      ctx.strokeStyle =
+        i % 3 === 0 ? 'rgba(168, 126, 78, 0.22)' : 'rgba(244, 224, 194, 0.24)';
       ctx.beginPath();
-      ctx.moveTo(x, 14);
-      ctx.lineTo(x, 26);
-      ctx.moveTo(x, h - 14);
-      ctx.lineTo(x, h - 26);
+      ctx.moveTo(0, y);
+      for (let x = 32; x <= w; x += 32) {
+        const dy = Math.sin((x + i * 29) * 0.018) * 3.5;
+        ctx.lineTo(x, y + dy);
+      }
       ctx.stroke();
     }
 
-    // Fine Cartesian grid engraving
-    ctx.strokeStyle = '#EFECE7';
-    ctx.lineWidth = 1.1;
-    for (let x = 32; x < w - 32; x += 32) {
-      ctx.beginPath();
-      ctx.moveTo(x, 26);
-      ctx.lineTo(x, h - 26);
-      ctx.stroke();
-    }
-    for (let y = 32; y < h - 32; y += 32) {
-      ctx.beginPath();
-      ctx.moveTo(26, y);
-      ctx.lineTo(w - 26, y);
-      ctx.stroke();
-    }
-
-    // Primary Cartesian coordinate axes + coordinate arrows
-    const ox = w * 0.5;
-    const oy = h * 0.5;
-    ctx.strokeStyle = 'rgba(255, 122, 0, 0.58)';
-    ctx.fillStyle = 'rgba(255, 122, 0, 0.72)';
-    ctx.lineWidth = 2.4;
-
-    // X-axis + arrowhead
-    ctx.beginPath();
-    ctx.moveTo(56, oy);
-    ctx.lineTo(w - 56, oy);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(w - 48, oy);
-    ctx.lineTo(w - 64, oy - 7);
-    ctx.lineTo(w - 64, oy + 7);
-    ctx.closePath();
-    ctx.fill();
-
-    // Y-axis + arrowhead
-    ctx.beginPath();
-    ctx.moveTo(ox, h - 46);
-    ctx.lineTo(ox, 46);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(ox, 38);
-    ctx.lineTo(ox - 7, 54);
-    ctx.lineTo(ox + 7, 54);
-    ctx.closePath();
-    ctx.fill();
-
-    // Coordinate tick marks & fine numerical markings
-    ctx.fillStyle = 'rgba(92, 71, 56, 0.7)';
-    ctx.font = '700 13px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    for (let i = -5; i <= 5; i++) {
-      if (i === 0) continue;
-      const tx = ox + i * 64;
-      ctx.beginPath();
-      ctx.moveTo(tx, oy - 5);
-      ctx.lineTo(tx, oy + 5);
-      ctx.stroke();
-      ctx.fillText(String(i), tx, oy + 8);
-    }
-
-    // Geometric subdivision circle & vector arrow in quadrant I
-    ctx.strokeStyle = 'rgba(232, 101, 0, 0.42)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(ox, oy, 96, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.strokeStyle = '#FF7A00';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(ox, oy);
-    ctx.lineTo(ox + 96, oy - 64);
-    ctx.stroke();
-
-    // Subtle formula annotations & quadrant markers
-    ctx.fillStyle = 'rgba(130, 118, 106, 0.52)';
-    ctx.font = '700 14px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('I', ox + 175, oy - 135);
-    ctx.fillText('II', ox - 175, oy - 135);
-    ctx.fillText('III', ox - 175, oy + 125);
-    ctx.fillText('IV', ox + 175, oy + 125);
-
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#E86500';
-    ctx.font = '700 15px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText('v = (x, y)  ·  |v| = √(x² + y²)', 54, 52);
-    ctx.fillText('φ ≈ 1.618  ·  π ≈ 3.14159', 54, h - 62);
+    // Subtle perimeter bevel highlight
+    ctx.strokeStyle = 'rgba(248, 234, 212, 0.45)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, w - 4, h - 4);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -173,19 +86,19 @@ function createDeskEngravingTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createFurnitureRoughnessTexture(): THREE.CanvasTexture {
+function createWoodRoughnessTexture(): THREE.CanvasTexture {
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = 'rgb(208, 208, 208)';
+    ctx.fillStyle = 'rgb(156, 156, 156)';
     ctx.fillRect(0, 0, size, size);
     for (let y = 0; y < size; y += 4) {
       for (let x = 0; x < size; x += 4) {
         const hash = ((x * 73856093) ^ (y * 19349663)) & 255;
-        const v = 194 + (hash % 30);
+        const v = 138 + (hash % 36);
         ctx.fillStyle = `rgb(${v},${v},${v})`;
         ctx.fillRect(x, y, 4, 4);
       }
@@ -195,6 +108,47 @@ function createFurnitureRoughnessTexture(): THREE.CanvasTexture {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2, 1);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createNotebookCoverTexture(
+  accentHex: string,
+  label: string,
+): THREE.CanvasTexture {
+  const w = 256;
+  const h = 320;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#FFFDF9';
+    ctx.fillRect(0, 0, w, h);
+
+    // Colored spine & top band
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(0, 0, 26, h);
+    ctx.fillRect(26, 32, w - 26, 46);
+
+    // Subtle ruled lines on cover
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+    ctx.lineWidth = 1.5;
+    for (let y = 110; y < h - 30; y += 26) {
+      ctx.beginPath();
+      ctx.moveTo(46, y);
+      ctx.lineTo(w - 24, y);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 20px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 42, 55);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
 }
@@ -209,14 +163,14 @@ function createFootShadowTexture(): THREE.CanvasTexture {
     const grad = ctx.createRadialGradient(
       size * 0.5,
       size * 0.5,
-      size * 0.08,
+      size * 0.06,
       size * 0.5,
       size * 0.5,
       size * 0.5,
     );
-    grad.addColorStop(0, 'rgba(61, 46, 34, 0.34)');
-    grad.addColorStop(0.55, 'rgba(61, 46, 34, 0.12)');
-    grad.addColorStop(1, 'rgba(61, 46, 34, 0)');
+    grad.addColorStop(0, 'rgba(42, 34, 28, 0.36)');
+    grad.addColorStop(0.55, 'rgba(42, 34, 28, 0.13)');
+    grad.addColorStop(1, 'rgba(42, 34, 28, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
   }
@@ -225,618 +179,464 @@ function createFootShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createBenchEngravingTexture(): THREE.CanvasTexture {
-  const w = 1024;
-  const h = 336;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
+export function createClassroomFurniture(
+  options: ClassroomFurnitureOptions = {},
+): ClassroomFurnitureHandle {
+  const {
+    chairColor = 'teal',
+    stationeryVariant = 0,
+    chairOffsetX = 0,
+    chairYaw = 0,
+  } = options;
 
-  if (ctx) {
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, w, h);
-
-    // Repeating mathematical border & tick subdivisions
-    ctx.strokeStyle = '#FF9D42';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(14, 14, w - 28, h - 28);
-    ctx.strokeStyle = '#EAEAEA';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(26, 26, w - 52, h - 52);
-
-    for (let x = 32; x <= w - 32; x += 32) {
-      ctx.beginPath();
-      ctx.moveTo(x, 14);
-      ctx.lineTo(x, 26);
-      ctx.moveTo(x, h - 14);
-      ctx.lineTo(x, h - 26);
-      ctx.stroke();
-    }
-
-    // Fine Cartesian grid
-    ctx.strokeStyle = '#EFECE7';
-    ctx.lineWidth = 1;
-    for (let x = 32; x < w - 32; x += 32) {
-      ctx.beginPath();
-      ctx.moveTo(x, 26);
-      ctx.lineTo(x, h - 26);
-      ctx.stroke();
-    }
-    for (let y = 32; y < h - 32; y += 32) {
-      ctx.beginPath();
-      ctx.moveTo(26, y);
-      ctx.lineTo(w - 26, y);
-      ctx.stroke();
-    }
-
-    // Symmetrical center axis & golden-ratio diamond repetitions
-    const ox = w * 0.5;
-    const oy = h * 0.5;
-    ctx.strokeStyle = 'rgba(255, 122, 0, 0.45)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(48, oy);
-    ctx.lineTo(w - 48, oy);
-    ctx.stroke();
-
-    for (const dx of [-256, 0, 256]) {
-      ctx.strokeStyle = 'rgba(232, 101, 0, 0.38)';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(ox + dx, oy - 48);
-      ctx.lineTo(ox + dx + 48, oy);
-      ctx.lineTo(ox + dx, oy + 48);
-      ctx.lineTo(ox + dx - 48, oy);
-      ctx.closePath();
-      ctx.stroke();
-    }
-
-    // Symmetrical numerical markings
-    ctx.fillStyle = 'rgba(92, 71, 56, 0.72)';
-    ctx.font = '700 14px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const ticks = [-4, -3, -2, -1, 0, 1, 2, 3, 4];
-    for (const t of ticks) {
-      ctx.fillText(String(t), ox + t * 96, oy + 20);
-    }
-    ctx.fillStyle = '#E86500';
-    ctx.fillText('1 · 1 · 2 · 3 · 5 · 8 · 13', ox, 54);
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.generateMipmaps = true;
-  tex.anisotropy = 8;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-export function createClassroomFurniture(): ClassroomFurnitureHandle {
   const group = new THREE.Group();
-  // Grounded at y = -1.6 in right foreground, cleanly framed inside viewport
-  group.position.set(2.58, -1.6, 1.08);
-  group.rotation.y = -0.38;
+  group.position.set(2.35, -1.6, 0.35);
 
   const disposables: Array<{ dispose: () => void }> = [];
 
-  // Shared Materials with satin-matte laminate & controlled brushed-orange metal
-  const whiteMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.52,
-    metalness: 0.04,
-  });
-  const warmMat = new THREE.MeshStandardMaterial({
-    color: 0xfff8f0,
-    roughness: 0.68,
+  // ── Materials ────────────────────────────────────────────────────────────
+  const oakTex = createLightOakTexture();
+  const woodRoughnessTex = createWoodRoughnessTexture();
+  const lightOakMat = new THREE.MeshStandardMaterial({
+    map: oakTex,
+    roughnessMap: woodRoughnessTex,
+    roughness: 0.56,
     metalness: 0.02,
   });
-  const primaryMat = new THREE.MeshStandardMaterial({
-    color: 0xff7a00,
-    roughness: 0.32,
-    metalness: 0.38,
+  const oakEdgeMat = new THREE.MeshStandardMaterial({
+    color: 0xd0ae80,
+    roughness: 0.58,
+    metalness: 0.02,
   });
-  const deepMetallicMat = new THREE.MeshStandardMaterial({
-    color: 0xe86500,
+  const metalFrameMat = new THREE.MeshStandardMaterial({
+    color: 0x4b5563,
+    roughness: 0.36,
+    metalness: 0.6,
+  });
+  const metalLightMat = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
     roughness: 0.3,
-    metalness: 0.52,
+    metalness: 0.7,
   });
-  const highlightMetallicMat = new THREE.MeshStandardMaterial({
-    color: 0xffb15e,
-    roughness: 0.34,
-    metalness: 0.42,
+  const glideMat = new THREE.MeshStandardMaterial({
+    color: 0x1f2937,
+    roughness: 0.78,
+    metalness: 0.08,
   });
-  disposables.push(whiteMat, warmMat, primaryMat, deepMetallicMat, highlightMetallicMat);
-
-  // ── LEVEL 7 / PHASE 8: Mathematical Classroom Desk ───────────────────────
-  // 1. Multi-layer tabletop (engraved work plane + beveled perimeter frame)
-  const deskTex = createDeskEngravingTexture();
-  const furnitureRoughnessTex = createFurnitureRoughnessTexture();
-  const deskTopMat = new THREE.MeshStandardMaterial({
-    map: deskTex,
-    bumpMap: deskTex,
-    bumpScale: 0.006,
-    roughnessMap: furnitureRoughnessTex,
+  const chairShellMat = new THREE.MeshStandardMaterial({
+    color: chairColor === 'orange' ? 0xff7a00 : 0x0f766e,
+    roughness: 0.46,
+    metalness: 0.05,
+  });
+  const pageMat = new THREE.MeshStandardMaterial({
+    color: 0xfaf7f0,
+    roughness: 0.82,
+    metalness: 0.0,
+  });
+  const orangeBookMat = new THREE.MeshStandardMaterial({
+    color: 0xe86500,
+    roughness: 0.58,
+    metalness: 0.04,
+  });
+  const tealBookMat = new THREE.MeshStandardMaterial({
+    color: 0x0d9488,
+    roughness: 0.58,
+    metalness: 0.04,
+  });
+  const navyBookMat = new THREE.MeshStandardMaterial({
+    color: 0x1e3a5f,
+    roughness: 0.6,
+    metalness: 0.04,
+  });
+  const pencilYellowMat = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b,
     roughness: 0.44,
     metalness: 0.04,
   });
-  const coreGeo = new THREE.BoxGeometry(1.44, 0.045, 0.74);
-  const coreMesh = new THREE.Mesh(coreGeo, deskTopMat);
-  coreMesh.position.set(0, 0.805, 0);
-  coreMesh.castShadow = true;
-  coreMesh.receiveShadow = true;
-  group.add(coreMesh);
-  disposables.push(deskTex, furnitureRoughnessTex, deskTopMat, coreGeo);
-
-  // Beveled orange perimeter collar (ExtrudeGeometry)
-  const rimShape = makeBeveledFrameShape(1.54, 0.84, 1.43, 0.73);
-  const rimGeo = new THREE.ExtrudeGeometry(rimShape, {
-    depth: 0.045,
-    bevelEnabled: true,
-    bevelThickness: 0.014,
-    bevelSize: 0.014,
-    bevelSegments: 2,
+  const eraserPinkMat = new THREE.MeshStandardMaterial({
+    color: 0xf472b6,
+    roughness: 0.75,
+    metalness: 0.0,
   });
-  rimGeo.rotateX(Math.PI * 0.5);
-  const rimMesh = new THREE.Mesh(rimGeo, primaryMat);
-  rimMesh.position.set(0, 0.818, 0);
-  rimMesh.castShadow = true;
-  rimMesh.receiveShadow = true;
-  group.add(rimMesh);
-  disposables.push(rimGeo);
+  const eraserWhiteMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    roughness: 0.72,
+    metalness: 0.0,
+  });
+  const graphiteMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    roughness: 0.5,
+    metalness: 0.2,
+  });
 
-  // Instanced geometric subdivisions along tabletop perimeter edge
-  const edgeRibGeo = new THREE.BoxGeometry(0.022, 0.028, 0.025);
-  const hTicks = 13;
-  const vTicks = 7;
-  const edgeRibs = new THREE.InstancedMesh(
-    edgeRibGeo,
-    highlightMetallicMat,
-    hTicks * 2 + vTicks * 2,
-  );
-  const dummy = new THREE.Object3D();
-  let eIdx = 0;
-  for (let i = 0; i < hTicks; i++) {
-    const x = -0.64 + (i / (hTicks - 1)) * 1.28;
-    for (const zSign of [-1, 1]) {
-      dummy.position.set(x, 0.795, zSign * 0.422);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(i % 3 === 0 ? 1.4 : 1.0, 1, 1);
-      dummy.updateMatrix();
-      edgeRibs.setMatrixAt(eIdx++, dummy.matrix);
-    }
-  }
-  for (let i = 0; i < vTicks; i++) {
-    const z = -0.3 + (i / (vTicks - 1)) * 0.6;
-    for (const xSign of [-1, 1]) {
-      dummy.position.set(xSign * 0.772, 0.795, z);
-      dummy.rotation.set(0, Math.PI * 0.5, 0);
-      dummy.scale.set(i % 2 === 0 ? 1.3 : 1.0, 1, 1);
-      dummy.updateMatrix();
-      edgeRibs.setMatrixAt(eIdx++, dummy.matrix);
-    }
-  }
-  edgeRibs.instanceMatrix.needsUpdate = true;
-  group.add(edgeRibs);
-  disposables.push(edgeRibGeo);
-
-  // 2. Under-apron & recessed storage shelf layer
-  const shelfGeo = new THREE.BoxGeometry(1.24, 0.03, 0.52);
-  const shelf = new THREE.Mesh(shelfGeo, warmMat);
-  shelf.position.set(0, 0.64, -0.04);
-  shelf.castShadow = true;
-  shelf.receiveShadow = true;
-
-  const modestyGeo = new THREE.BoxGeometry(1.24, 0.16, 0.035);
-  const modesty = new THREE.Mesh(modestyGeo, whiteMat);
-  modesty.position.set(0, 0.71, -0.31);
-  modesty.castShadow = true;
-
-  const apronBarGeo = new THREE.BoxGeometry(1.3, 0.035, 0.035);
-  const frontApron = new THREE.Mesh(apronBarGeo, deepMetallicMat);
-  frontApron.position.set(0, 0.74, 0.31);
-  const rearApron = new THREE.Mesh(apronBarGeo, deepMetallicMat);
-  rearApron.position.set(0, 0.74, -0.31);
-
-  group.add(shelf, modesty, frontApron, rearApron);
-  disposables.push(shelfGeo, modestyGeo, apronBarGeo);
-
-  // 3. Detailed Leg Supports, Geometric Cross-Bracing & Structural Joints
-  const legGeo = new THREE.BoxGeometry(0.06, 0.75, 0.06);
-  const footGeo = new THREE.CylinderGeometry(0.045, 0.055, 0.035, 8);
-  const jointGeo = new THREE.BoxGeometry(0.088, 0.075, 0.088);
-  const boltGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.072, 6);
-
-  const deskLegs: Array<[number, number]> = [
-    [-0.64, -0.31],
-    [0.64, -0.31],
-    [-0.64, 0.31],
-    [0.64, 0.31],
-  ];
-  for (const [lx, lz] of deskLegs) {
-    const leg = new THREE.Mesh(legGeo, deepMetallicMat);
-    leg.position.set(lx, 0.385, lz);
-    leg.castShadow = true;
-
-    const foot = new THREE.Mesh(footGeo, primaryMat);
-    foot.position.set(lx, 0.018, lz);
-    foot.castShadow = true;
-
-    const topJoint = new THREE.Mesh(jointGeo, whiteMat);
-    topJoint.position.set(lx, 0.735, lz);
-
-    const lowJoint = new THREE.Mesh(jointGeo, whiteMat);
-    lowJoint.position.set(lx, 0.2, lz);
-
-    const bolt = new THREE.Mesh(boltGeo, highlightMetallicMat);
-    bolt.rotation.z = Math.PI * 0.5;
-    bolt.position.set(lx, 0.2, lz);
-
-    group.add(leg, foot, topJoint, lowJoint, bolt);
-  }
-
-  // Side geometric truss rails & diagonal cross-bracing
-  const sideRailGeo = new THREE.BoxGeometry(0.04, 0.04, 0.62);
-  const diagBraceGeo = new THREE.BoxGeometry(0.032, 0.032, 0.76);
-  for (const sx of [-0.64, 0.64]) {
-    const lowRail = new THREE.Mesh(sideRailGeo, primaryMat);
-    lowRail.position.set(sx, 0.2, 0);
-    lowRail.castShadow = true;
-
-    const diagA = new THREE.Mesh(diagBraceGeo, highlightMetallicMat);
-    diagA.position.set(sx, 0.46, 0);
-    diagA.rotation.x = 0.72;
-
-    const diagB = new THREE.Mesh(diagBraceGeo, highlightMetallicMat);
-    diagB.position.set(sx, 0.46, 0);
-    diagB.rotation.x = -0.72;
-
-    group.add(lowRail, diagA, diagB);
-  }
-
-  // Rear geometric X-brace between left and right leg frames
-  const rearBraceGeo = new THREE.BoxGeometry(1.32, 0.032, 0.032);
-  const rearLowCross = new THREE.Mesh(rearBraceGeo, primaryMat);
-  rearLowCross.position.set(0, 0.2, -0.31);
-  rearLowCross.castShadow = true;
-
-  const rearDiagGeo = new THREE.BoxGeometry(1.36, 0.028, 0.028);
-  const rearDiag1 = new THREE.Mesh(rearDiagGeo, highlightMetallicMat);
-  rearDiag1.position.set(0, 0.42, -0.31);
-  rearDiag1.rotation.z = 0.34;
-  const rearDiag2 = new THREE.Mesh(rearDiagGeo, highlightMetallicMat);
-  rearDiag2.position.set(0, 0.42, -0.31);
-  rearDiag2.rotation.z = -0.34;
-
-  group.add(rearLowCross, rearDiag1, rearDiag2);
   disposables.push(
-    legGeo,
-    footGeo,
-    jointGeo,
-    boltGeo,
-    sideRailGeo,
-    diagBraceGeo,
-    rearBraceGeo,
-    rearDiagGeo,
+    oakTex,
+    woodRoughnessTex,
+    lightOakMat,
+    oakEdgeMat,
+    metalFrameMat,
+    metalLightMat,
+    glideMat,
+    chairShellMat,
+    pageMat,
+    orangeBookMat,
+    tealBookMat,
+    navyBookMat,
+    pencilYellowMat,
+    eraserPinkMat,
+    eraserWhiteMat,
+    graphiteMat,
   );
 
-  // ── LEVEL 8: Premium Mathematical Bench ──────────────────────────────────
-  const benchZ = 0.78;
+  // ── 1. Student Desk (1.20 W × 0.65 D × 0.75 H) ──────────────────────────
+  const W = FURNITURE_DIMENSIONS.desk.width; // 1.20
+  const D = FURNITURE_DIMENSIONS.desk.depth; // 0.65
+  const H = FURNITURE_DIMENSIONS.desk.height; // 0.75
+  const topThickness = 0.032;
 
-  // 1. Thick engraved seat surface + beveled orange perimeter collar
-  const benchTex = createBenchEngravingTexture();
-  const benchTopMat = new THREE.MeshStandardMaterial({
-    map: benchTex,
-    bumpMap: benchTex,
-    bumpScale: 0.006,
-    roughnessMap: furnitureRoughnessTex,
-    roughness: 0.46,
-    metalness: 0.04,
-  });
-  const benchCoreGeo = new THREE.BoxGeometry(1.28, 0.05, 0.42);
-  const benchCore = new THREE.Mesh(benchCoreGeo, benchTopMat);
-  benchCore.position.set(0, 0.465, benchZ);
-  benchCore.castShadow = true;
-  benchCore.receiveShadow = true;
-  group.add(benchCore);
-  disposables.push(benchTex, benchTopMat, benchCoreGeo);
+  // Light oak desktop slab (top face at exact y = 0.75)
+  const topGeo = new THREE.BoxGeometry(W, topThickness, D);
+  const topMesh = new THREE.Mesh(topGeo, lightOakMat);
+  topMesh.position.set(0, H - topThickness * 0.5, 0);
+  topMesh.castShadow = true;
+  topMesh.receiveShadow = true;
+  group.add(topMesh);
 
-  const benchRimShape = makeBeveledFrameShape(1.38, 0.52, 1.27, 0.41);
-  const benchRimGeo = new THREE.ExtrudeGeometry(benchRimShape, {
-    depth: 0.048,
-    bevelEnabled: true,
-    bevelThickness: 0.014,
-    bevelSize: 0.014,
-    bevelSegments: 2,
-  });
-  benchRimGeo.rotateX(Math.PI * 0.5);
-  const benchRim = new THREE.Mesh(benchRimGeo, primaryMat);
-  benchRim.position.set(0, 0.478, benchZ);
-  benchRim.castShadow = true;
-  benchRim.receiveShadow = true;
-  group.add(benchRim);
-  disposables.push(benchRimGeo);
+  // Subtle chamfered under-lip
+  const lipGeo = new THREE.BoxGeometry(W - 0.02, 0.012, D - 0.02);
+  const lipMesh = new THREE.Mesh(lipGeo, oakEdgeMat);
+  lipMesh.position.set(0, H - topThickness - 0.006, 0);
+  lipMesh.castShadow = true;
+  group.add(lipMesh);
 
-  // Under-seat structural apron plate
-  const benchUnderGeo = new THREE.BoxGeometry(1.16, 0.025, 0.32);
-  const benchUnder = new THREE.Mesh(benchUnderGeo, warmMat);
-  benchUnder.position.set(0, 0.418, benchZ);
-  benchUnder.castShadow = true;
-  group.add(benchUnder);
-  disposables.push(benchUnderGeo);
+  // Under-desk storage shelf (light oak)
+  const shelfGeo = new THREE.BoxGeometry(W - 0.16, 0.018, D - 0.22);
+  const shelfMesh = new THREE.Mesh(shelfGeo, oakEdgeMat);
+  shelfMesh.position.set(0, 0.56, -0.02);
+  shelfMesh.castShadow = true;
+  shelfMesh.receiveShadow = true;
+  group.add(shelfMesh);
 
-  // Instanced geometric edge subdivisions along bench perimeter
-  const bRibGeo = new THREE.BoxGeometry(0.02, 0.026, 0.024);
-  const bHTicks = 11;
-  const bVTicks = 5;
-  const bRibs = new THREE.InstancedMesh(
-    bRibGeo,
-    highlightMetallicMat,
-    bHTicks * 2 + bVTicks * 2,
-  );
-  let bIdx = 0;
-  for (let i = 0; i < bHTicks; i++) {
-    const x = -0.56 + (i / (bHTicks - 1)) * 1.12;
-    for (const zSign of [-1, 1]) {
-      dummy.position.set(x, 0.456, benchZ + zSign * 0.262);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(i % 2 === 0 ? 1.35 : 1.0, 1, 1);
-      dummy.updateMatrix();
-      bRibs.setMatrixAt(bIdx++, dummy.matrix);
-    }
-  }
-  for (let i = 0; i < bVTicks; i++) {
-    const z = -0.16 + (i / (bVTicks - 1)) * 0.32;
-    for (const xSign of [-1, 1]) {
-      dummy.position.set(xSign * 0.692, 0.456, benchZ + z);
-      dummy.rotation.set(0, Math.PI * 0.5, 0);
-      dummy.scale.set(i % 2 === 0 ? 1.3 : 1.0, 1, 1);
-      dummy.updateMatrix();
-      bRibs.setMatrixAt(bIdx++, dummy.matrix);
-    }
-  }
-  bRibs.instanceMatrix.needsUpdate = true;
-  group.add(bRibs);
-  disposables.push(bRibGeo);
-
-  // 2. Detailed Bench Legs, Foot Pads, Geometric Joints & Cross-Bracing
-  const benchLegGeo = new THREE.BoxGeometry(0.055, 0.42, 0.055);
-  const benchFootGeo = new THREE.CylinderGeometry(0.04, 0.05, 0.03, 8);
-  const benchJointGeo = new THREE.BoxGeometry(0.08, 0.065, 0.08);
-  const benchBoltGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.066, 6);
-
-  const benchLegs: Array<[number, number]> = [
-    [-0.56, benchZ - 0.15],
-    [0.56, benchZ - 0.15],
-    [-0.56, benchZ + 0.15],
-    [0.56, benchZ + 0.15],
+  // Neutral metal frame & 4 legs grounded at y = 0
+  const glideH = 0.016;
+  const legH = H - topThickness - glideH;
+  const legGeo = new THREE.BoxGeometry(0.04, legH, 0.04);
+  const glideGeo = new THREE.CylinderGeometry(0.026, 0.03, glideH, 12);
+  const deskLegs: Array<[number, number]> = [
+    [-W * 0.5 + 0.075, -D * 0.5 + 0.07],
+    [W * 0.5 - 0.075, -D * 0.5 + 0.07],
+    [-W * 0.5 + 0.075, D * 0.5 - 0.07],
+    [W * 0.5 - 0.075, D * 0.5 - 0.07],
   ];
-  for (const [lx, lz] of benchLegs) {
-    const leg = new THREE.Mesh(benchLegGeo, deepMetallicMat);
-    leg.position.set(lx, 0.22, lz);
+
+  for (const [lx, lz] of deskLegs) {
+    const leg = new THREE.Mesh(legGeo, metalFrameMat);
+    leg.position.set(lx, glideH + legH * 0.5, lz);
     leg.castShadow = true;
 
-    const foot = new THREE.Mesh(benchFootGeo, primaryMat);
-    foot.position.set(lx, 0.015, lz);
-    foot.castShadow = true;
+    const glide = new THREE.Mesh(glideGeo, glideMat);
+    glide.position.set(lx, glideH * 0.5, lz);
+    glide.castShadow = true;
 
-    const topJoint = new THREE.Mesh(benchJointGeo, whiteMat);
-    topJoint.position.set(lx, 0.4, lz);
-
-    const lowJoint = new THREE.Mesh(benchJointGeo, whiteMat);
-    lowJoint.position.set(lx, 0.14, lz);
-
-    const bolt = new THREE.Mesh(benchBoltGeo, highlightMetallicMat);
-    bolt.rotation.z = Math.PI * 0.5;
-    bolt.position.set(lx, 0.14, lz);
-
-    group.add(leg, foot, topJoint, lowJoint, bolt);
+    group.add(leg, glide);
   }
 
-  // Side geometric truss rails + diagonal braces
-  const bSideRailGeo = new THREE.BoxGeometry(0.036, 0.036, 0.32);
-  const bDiagGeo = new THREE.BoxGeometry(0.028, 0.028, 0.38);
-  for (const sx of [-0.56, 0.56]) {
-    const lowRail = new THREE.Mesh(bSideRailGeo, primaryMat);
-    lowRail.position.set(sx, 0.14, benchZ);
+  // Metal apron rails & side stretchers
+  const frontRailGeo = new THREE.BoxGeometry(W - 0.15, 0.032, 0.028);
+  const rearApron = new THREE.Mesh(frontRailGeo, metalFrameMat);
+  rearApron.position.set(0, H - topThickness - 0.022, -D * 0.5 + 0.07);
+  const frontApron = new THREE.Mesh(frontRailGeo, metalFrameMat);
+  frontApron.position.set(0, H - topThickness - 0.022, D * 0.5 - 0.07);
+  const rearLowBar = new THREE.Mesh(frontRailGeo, metalFrameMat);
+  rearLowBar.position.set(0, 0.18, -D * 0.5 + 0.07);
 
-    const diag1 = new THREE.Mesh(bDiagGeo, highlightMetallicMat);
-    diag1.position.set(sx, 0.27, benchZ);
-    diag1.rotation.x = 0.72;
+  const sideRailGeo = new THREE.BoxGeometry(0.028, 0.028, D - 0.14);
+  for (const sx of [-W * 0.5 + 0.075, W * 0.5 - 0.075]) {
+    const topSideRail = new THREE.Mesh(sideRailGeo, metalFrameMat);
+    topSideRail.position.set(sx, H - topThickness - 0.022, 0);
+    const shelfSideRail = new THREE.Mesh(sideRailGeo, metalFrameMat);
+    shelfSideRail.position.set(sx, 0.555, 0);
+    const lowSideRail = new THREE.Mesh(sideRailGeo, metalFrameMat);
+    lowSideRail.position.set(sx, 0.18, 0);
+    group.add(topSideRail, shelfSideRail, lowSideRail);
+  }
+  group.add(rearApron, frontApron, rearLowBar);
 
-    const diag2 = new THREE.Mesh(bDiagGeo, highlightMetallicMat);
-    diag2.position.set(sx, 0.27, benchZ);
-    diag2.rotation.x = -0.72;
+  disposables.push(topGeo, lipGeo, shelfGeo, legGeo, glideGeo, frontRailGeo, sideRailGeo);
 
-    group.add(lowRail, diag1, diag2);
+  // ── 2. Classroom Chair (Seat H = 0.45, Overall H = 0.85) ─────────────────
+  const chairGroup = new THREE.Group();
+  const chairZ = 0.54;
+  chairGroup.position.set(chairOffsetX, 0, chairZ);
+  chairGroup.rotation.y = chairYaw;
+  group.add(chairGroup);
+
+  const seatH = FURNITURE_DIMENSIONS.chair.seatHeight; // 0.45
+  const overallH = FURNITURE_DIMENSIONS.chair.overallHeight; // 0.85
+  const seatW = 0.44;
+  const seatD = 0.43;
+  const seatThick = 0.032;
+
+  // Ergonomic seat pan (top at y = 0.45)
+  const seatGeo = new THREE.BoxGeometry(seatW, seatThick, seatD);
+  const seatMesh = new THREE.Mesh(seatGeo, chairShellMat);
+  seatMesh.position.set(0, seatH - seatThick * 0.5, 0);
+  seatMesh.castShadow = true;
+  seatMesh.receiveShadow = true;
+
+  // Rounded front waterfall edge
+  const seatLipGeo = new THREE.CylinderGeometry(
+    seatThick * 0.5,
+    seatThick * 0.5,
+    seatW,
+    12,
+  );
+  seatLipGeo.rotateZ(Math.PI * 0.5);
+  const seatLip = new THREE.Mesh(seatLipGeo, chairShellMat);
+  seatLip.position.set(0, seatH - seatThick * 0.5, -seatD * 0.5);
+  seatLip.castShadow = true;
+
+  // Curved backrest (top at y = 0.85)
+  const backH = 0.24;
+  const backCenterY = overallH - backH * 0.5;
+  const backGeo = new THREE.BoxGeometry(0.42, backH, 0.028);
+  const backMesh = new THREE.Mesh(backGeo, chairShellMat);
+  backMesh.position.set(0, backCenterY, seatD * 0.5 - 0.01);
+  backMesh.rotation.x = -0.09;
+  backMesh.castShadow = true;
+  backMesh.receiveShadow = true;
+
+  // Backrest top rounded cap
+  const backCapGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.42, 10);
+  backCapGeo.rotateZ(Math.PI * 0.5);
+  const backCap = new THREE.Mesh(backCapGeo, chairShellMat);
+  backCap.position.set(0, overallH - 0.014, seatD * 0.5 - 0.02);
+
+  // Neutral metal chair uprights & 4 grounded legs
+  const spineH = backCenterY - (seatH - 0.04);
+  const spineGeo = new THREE.CylinderGeometry(0.013, 0.013, spineH, 8);
+  for (const sx of [-0.12, 0.12]) {
+    const spine = new THREE.Mesh(spineGeo, metalFrameMat);
+    spine.position.set(sx, seatH - 0.04 + spineH * 0.5, seatD * 0.5 + 0.008);
+    spine.rotation.x = -0.09;
+    spine.castShadow = true;
+    chairGroup.add(spine);
   }
 
-  // Longitudinal lower tie-bar & center geometric X-brace
-  const benchTieGeo = new THREE.BoxGeometry(1.16, 0.034, 0.034);
-  const benchTie = new THREE.Mesh(benchTieGeo, primaryMat);
-  benchTie.position.set(0, 0.14, benchZ);
-  benchTie.castShadow = true;
+  const cGlideH = 0.014;
+  const cLegH = seatH - seatThick - cGlideH;
+  const cLegGeo = new THREE.CylinderGeometry(0.014, 0.012, cLegH, 10);
+  const cGlideGeo = new THREE.CylinderGeometry(0.016, 0.02, cGlideH, 10);
+  const chairLegs: Array<[number, number]> = [
+    [-seatW * 0.5 + 0.045, -seatD * 0.5 + 0.045],
+    [seatW * 0.5 - 0.045, -seatD * 0.5 + 0.045],
+    [-seatW * 0.5 + 0.045, seatD * 0.5 - 0.045],
+    [seatW * 0.5 - 0.045, seatD * 0.5 - 0.045],
+  ];
 
-  const benchXGeo = new THREE.BoxGeometry(1.18, 0.026, 0.026);
-  const bX1 = new THREE.Mesh(benchXGeo, highlightMetallicMat);
-  bX1.position.set(0, 0.27, benchZ);
-  bX1.rotation.z = 0.22;
-  const bX2 = new THREE.Mesh(benchXGeo, highlightMetallicMat);
-  bX2.position.set(0, 0.27, benchZ);
-  bX2.rotation.z = -0.22;
+  for (const [cx, cz] of chairLegs) {
+    const leg = new THREE.Mesh(cLegGeo, metalFrameMat);
+    leg.position.set(cx, cGlideH + cLegH * 0.5, cz);
+    leg.castShadow = true;
 
-  // Instanced structural gusset brackets at bench upper/lower leg joints
-  const benchGussetGeo = new THREE.BoxGeometry(0.055, 0.055, 0.055);
-  const benchGussetInst = new THREE.InstancedMesh(benchGussetGeo, primaryMat, 8);
-  let bgIdx = 0;
-  for (const lx of [-0.56, 0.56]) {
-    for (const lz of [benchZ - 0.15, benchZ + 0.15]) {
-      for (const ly of [0.38, 0.18]) {
-        dummy.position.set(lx, ly, lz);
-        dummy.rotation.set(0, Math.PI * 0.25, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        benchGussetInst.setMatrixAt(bgIdx++, dummy.matrix);
-      }
-    }
+    const glide = new THREE.Mesh(cGlideGeo, glideMat);
+    glide.position.set(cx, cGlideH * 0.5, cz);
+    glide.castShadow = true;
+
+    chairGroup.add(leg, glide);
   }
-  benchGussetInst.instanceMatrix.needsUpdate = true;
 
-  group.add(benchTie, bX1, bX2, benchGussetInst);
+  // Under-seat chair frame rails
+  const cFrameXGeo = new THREE.BoxGeometry(seatW - 0.09, 0.02, 0.02);
+  const cFrameZGeo = new THREE.BoxGeometry(0.02, 0.02, seatD - 0.09);
+  for (const cz of [-seatD * 0.5 + 0.045, seatD * 0.5 - 0.045]) {
+    const bar = new THREE.Mesh(cFrameXGeo, metalFrameMat);
+    bar.position.set(0, seatH - seatThick - 0.01, cz);
+    chairGroup.add(bar);
+  }
+  for (const cx of [-seatW * 0.5 + 0.045, seatW * 0.5 - 0.045]) {
+    const bar = new THREE.Mesh(cFrameZGeo, metalFrameMat);
+    bar.position.set(cx, seatH - seatThick - 0.01, 0);
+    chairGroup.add(bar);
+  }
 
-  // 4. Desk surface mathematical instruments (notebook, 30-60-90 set square, stylus)
-  const notebookGeo = new THREE.BoxGeometry(0.26, 0.016, 0.34);
-  const notebook = new THREE.Mesh(notebookGeo, warmMat);
-  notebook.position.set(-0.22, 0.836, 0.04);
-  notebook.rotation.y = 0.08;
-  notebook.castShadow = true;
+  chairGroup.add(seatMesh, seatLip, backMesh, backCap);
+  disposables.push(
+    seatGeo,
+    seatLipGeo,
+    backGeo,
+    backCapGeo,
+    spineGeo,
+    cLegGeo,
+    cGlideGeo,
+    cFrameXGeo,
+    cFrameZGeo,
+  );
 
-  const spineGeo = new THREE.BoxGeometry(0.022, 0.018, 0.342);
-  const spine = new THREE.Mesh(spineGeo, primaryMat);
-  spine.position.set(-0.34, 0.837, 0.05);
-  spine.rotation.y = 0.08;
+  // ── 3. Notebooks, Textbooks, Pencils & Stationery (resting at y = H) ────
+  const surfaceY = H;
 
-  const triShape = new THREE.Shape();
-  triShape.moveTo(0, 0);
-  triShape.lineTo(0.22, 0);
-  triShape.lineTo(0, 0.14);
-  triShape.closePath();
-  const triHole = new THREE.Path();
-  triHole.moveTo(0.035, 0.025);
-  triHole.lineTo(0.125, 0.025);
-  triHole.lineTo(0.035, 0.082);
-  triHole.closePath();
-  triShape.holes.push(triHole);
-  const setSquareGeo = new THREE.ExtrudeGeometry(triShape, {
-    depth: 0.008,
-    bevelEnabled: false,
+  const addBook = (
+    w: number,
+    h: number,
+    d: number,
+    x: number,
+    baseY: number,
+    z: number,
+    rotY: number,
+    coverMat: THREE.Material,
+  ) => {
+    const bookGroup = new THREE.Group();
+    bookGroup.position.set(x, baseY + h * 0.5, z);
+    bookGroup.rotation.y = rotY;
+
+    const coverGeo = new THREE.BoxGeometry(w, h, d);
+    const cover = new THREE.Mesh(coverGeo, coverMat);
+    cover.castShadow = true;
+    cover.receiveShadow = true;
+
+    const pagesGeo = new THREE.BoxGeometry(w - 0.012, h - 0.006, d - 0.012);
+    const pages = new THREE.Mesh(pagesGeo, pageMat);
+    pages.position.set(0.005, 0, 0);
+
+    bookGroup.add(cover, pages);
+    group.add(bookGroup);
+    disposables.push(coverGeo, pagesGeo);
+  };
+
+  const addPencil = (x: number, z: number, rotY: number, mat: THREE.Material) => {
+    const pencilGroup = new THREE.Group();
+    const radius = 0.0055;
+    pencilGroup.position.set(x, surfaceY + radius, z);
+    pencilGroup.rotation.y = rotY;
+
+    const barrelGeo = new THREE.CylinderGeometry(radius, radius, 0.145, 6);
+    barrelGeo.rotateZ(Math.PI * 0.5);
+    const barrel = new THREE.Mesh(barrelGeo, mat);
+    barrel.castShadow = true;
+
+    const ferruleGeo = new THREE.CylinderGeometry(radius * 1.03, radius * 1.03, 0.014, 8);
+    ferruleGeo.rotateZ(Math.PI * 0.5);
+    const ferrule = new THREE.Mesh(ferruleGeo, metalLightMat);
+    ferrule.position.set(-0.079, 0, 0);
+
+    const eraserTipGeo = new THREE.CylinderGeometry(radius, radius, 0.012, 8);
+    eraserTipGeo.rotateZ(Math.PI * 0.5);
+    const eraserTip = new THREE.Mesh(eraserTipGeo, eraserPinkMat);
+    eraserTip.position.set(-0.092, 0, 0);
+
+    const tipWoodGeo = new THREE.ConeGeometry(radius, 0.022, 6);
+    tipWoodGeo.rotateZ(-Math.PI * 0.5);
+    const tipWood = new THREE.Mesh(tipWoodGeo, oakEdgeMat);
+    tipWood.position.set(0.083, 0, 0);
+
+    const leadGeo = new THREE.ConeGeometry(radius * 0.35, 0.008, 6);
+    leadGeo.rotateZ(-Math.PI * 0.5);
+    const lead = new THREE.Mesh(leadGeo, graphiteMat);
+    lead.position.set(0.096, 0, 0);
+
+    pencilGroup.add(barrel, ferrule, eraserTip, tipWood, lead);
+    group.add(pencilGroup);
+    disposables.push(barrelGeo, ferruleGeo, eraserTipGeo, tipWoodGeo, leadGeo);
+  };
+
+  // Notebook with custom lined cover
+  const nbTex = createNotebookCoverTexture(
+    stationeryVariant === 1 ? '#0F766E' : '#FF7A00',
+    stationeryVariant === 1 ? 'GEOMETRY' : 'MATH NOTES',
+  );
+  const nbMat = new THREE.MeshStandardMaterial({
+    map: nbTex,
+    roughness: 0.65,
+    metalness: 0.02,
   });
-  const setSquare = new THREE.Mesh(setSquareGeo, highlightMetallicMat);
-  setSquare.rotation.x = -Math.PI * 0.5;
-  setSquare.rotation.z = -0.25;
-  setSquare.position.set(0.26, 0.83, 0.12);
-  setSquare.castShadow = true;
+  disposables.push(nbTex, nbMat);
 
-  const deskStylusGeo = new THREE.CylinderGeometry(0.007, 0.007, 0.19, 6);
-  const deskStylus = new THREE.Mesh(deskStylusGeo, deepMetallicMat);
-  deskStylus.rotation.z = Math.PI * 0.5;
-  deskStylus.rotation.y = 0.35;
-  deskStylus.position.set(0.08, 0.835, -0.14);
+  if (stationeryVariant === 0) {
+    // Primary notebook + stacked textbooks + ruler + 2 pencils + eraser
+    addBook(0.21, 0.016, 0.27, -0.14, surfaceY, 0.04, 0.07, nbMat);
+    addBook(0.22, 0.028, 0.28, -0.4, surfaceY, -0.1, -0.05, tealBookMat);
+    addBook(0.2, 0.024, 0.26, -0.4, surfaceY + 0.028, -0.1, 0.08, orangeBookMat);
+    addPencil(0.06, 0.06, 0.28, pencilYellowMat);
+    addPencil(0.11, -0.05, -0.18, tealBookMat);
+  } else if (stationeryVariant === 1) {
+    // Open study layout: notebook + navy textbook + pencil cup + pencil
+    addBook(0.21, 0.016, 0.27, 0.04, surfaceY, 0.05, -0.06, nbMat);
+    addBook(0.22, 0.03, 0.28, -0.34, surfaceY, -0.06, 0.12, navyBookMat);
+    addPencil(0.24, 0.08, 0.42, pencilYellowMat);
 
-  group.add(notebook, spine, setSquare, deskStylus);
-
-  // 5. Instanced corner bevel caps (4 desk + 4 bench) & X-brace center hub collars
-  const cornerCapGeo = new THREE.BoxGeometry(0.055, 0.014, 0.055);
-  const cornerCapInst = new THREE.InstancedMesh(cornerCapGeo, deepMetallicMat, 8);
-  let ccIdx = 0;
-  for (const cx of [-0.74, 0.74]) {
-    for (const cz of [-0.39, 0.39]) {
-      dummy.position.set(cx, 0.824, cz);
-      dummy.rotation.set(0, Math.PI * 0.25, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      cornerCapInst.setMatrixAt(ccIdx++, dummy.matrix);
-    }
-  }
-  for (const cx of [-0.66, 0.66]) {
-    for (const cz of [benchZ - 0.23, benchZ + 0.23]) {
-      dummy.position.set(cx, 0.486, cz);
-      dummy.rotation.set(0, Math.PI * 0.25, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      cornerCapInst.setMatrixAt(ccIdx++, dummy.matrix);
-    }
-  }
-  cornerCapInst.instanceMatrix.needsUpdate = true;
-
-  const hubGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.044, 6);
-  const deskHub = new THREE.Mesh(hubGeo, whiteMat);
-  deskHub.rotation.x = Math.PI * 0.5;
-  deskHub.position.set(0, 0.42, -0.31);
-  const benchHub = new THREE.Mesh(hubGeo, whiteMat);
-  benchHub.rotation.x = Math.PI * 0.5;
-  benchHub.position.set(0, 0.27, benchZ);
-
-  // Side X-brace center hub collars (2 desk + 2 bench)
-  for (const sx of [-0.64, 0.64]) {
-    const sideHub = new THREE.Mesh(hubGeo, whiteMat);
-    sideHub.rotation.z = Math.PI * 0.5;
-    sideHub.position.set(sx, 0.46, 0);
-    group.add(sideHub);
-  }
-  for (const sx of [-0.56, 0.56]) {
-    const sideHub = new THREE.Mesh(hubGeo, whiteMat);
-    sideHub.rotation.z = Math.PI * 0.5;
-    sideHub.position.set(sx, 0.27, benchZ);
-    group.add(sideHub);
+    // Cylindrical stationery cup
+    const cupGeo = new THREE.CylinderGeometry(0.032, 0.028, 0.085, 14);
+    const cup = new THREE.Mesh(cupGeo, tealBookMat);
+    cup.position.set(0.42, surfaceY + 0.0425, -0.16);
+    cup.castShadow = true;
+    const cupPenGeo = new THREE.CylinderGeometry(0.005, 0.005, 0.13, 6);
+    const cupPen = new THREE.Mesh(cupPenGeo, orangeBookMat);
+    cupPen.position.set(0.426, surfaceY + 0.075, -0.155);
+    cupPen.rotation.z = -0.22;
+    group.add(cup, cupPen);
+    disposables.push(cupGeo, cupPenGeo);
+  } else {
+    // Compact arrangement: stacked textbooks + notebook + pencil
+    addBook(0.22, 0.028, 0.28, 0.34, surfaceY, -0.08, -0.1, orangeBookMat);
+    addBook(0.2, 0.022, 0.26, 0.34, surfaceY + 0.028, -0.08, 0.04, navyBookMat);
+    addBook(0.2, 0.015, 0.26, -0.12, surfaceY, 0.06, 0.04, nbMat);
+    addPencil(0.08, 0.09, -0.32, pencilYellowMat);
   }
 
-  // Instanced desk leg gussets matching bench joint architecture (8 total)
-  const deskGussetInst = new THREE.InstancedMesh(benchGussetGeo, primaryMat, 8);
-  let dgIdx = 0;
-  for (const [lx, lz] of deskLegs) {
-    for (const ly of [0.69, 0.24]) {
-      dummy.position.set(lx, ly, lz);
-      dummy.rotation.set(0, Math.PI * 0.25, 0);
-      dummy.scale.set(1.12, 1.12, 1.12);
-      dummy.updateMatrix();
-      deskGussetInst.setMatrixAt(dgIdx++, dummy.matrix);
-    }
-  }
-  deskGussetInst.instanceMatrix.needsUpdate = true;
+  // Ruler & rectangular eraser on every desk
+  const rulerGeo = new THREE.BoxGeometry(0.24, 0.005, 0.034);
+  const ruler = new THREE.Mesh(rulerGeo, metalLightMat);
+  ruler.position.set(0.24, surfaceY + 0.0025, 0.16);
+  ruler.rotation.y = -0.18;
+  ruler.castShadow = true;
 
-  // Per-foot grounded contact shadows (4 desk feet + 4 bench feet = 8)
+  const eraserGeo = new THREE.BoxGeometry(0.044, 0.012, 0.024);
+  const eraser = new THREE.Mesh(eraserGeo, eraserWhiteMat);
+  eraser.position.set(0.15, surfaceY + 0.006, -0.14);
+  eraser.rotation.y = 0.22;
+  eraser.castShadow = true;
+
+  group.add(ruler, eraser);
+  disposables.push(rulerGeo, eraserGeo);
+
+  // ── 4. Grounded Contact Shadows under Desk & Chair Feet ─────────────────
   const footShadowTex = createFootShadowTexture();
   const footShadowMat = new THREE.MeshBasicMaterial({
     map: footShadowTex,
     transparent: true,
     depthWrite: false,
   });
-  const footShadowGeo = new THREE.PlaneGeometry(0.24, 0.24);
+  const footShadowGeo = new THREE.PlaneGeometry(0.18, 0.18);
   footShadowGeo.rotateX(-Math.PI * 0.5);
+
   const footShadowInst = new THREE.InstancedMesh(footShadowGeo, footShadowMat, 8);
+  const dummy = new THREE.Object3D();
   let fsIdx = 0;
+
   for (const [lx, lz] of deskLegs) {
-    dummy.position.set(lx, 0.002, lz);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1.1, 1, 1.1);
-    dummy.updateMatrix();
-    footShadowInst.setMatrixAt(fsIdx++, dummy.matrix);
-  }
-  for (const [lx, lz] of benchLegs) {
     dummy.position.set(lx, 0.002, lz);
     dummy.rotation.set(0, 0, 0);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
     footShadowInst.setMatrixAt(fsIdx++, dummy.matrix);
   }
+
+  const cosY = Math.cos(chairYaw);
+  const sinY = Math.sin(chairYaw);
+  for (const [cx, cz] of chairLegs) {
+    const rx = cx * cosY + cz * sinY + chairOffsetX;
+    const rz = -cx * sinY + cz * cosY + chairZ;
+    dummy.position.set(rx, 0.002, rz);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(0.75, 1, 0.75);
+    dummy.updateMatrix();
+    footShadowInst.setMatrixAt(fsIdx++, dummy.matrix);
+  }
   footShadowInst.instanceMatrix.needsUpdate = true;
 
-  group.add(cornerCapInst, deskHub, benchHub, deskGussetInst, footShadowInst);
-
-  disposables.push(
-    benchLegGeo,
-    benchFootGeo,
-    benchJointGeo,
-    benchBoltGeo,
-    bSideRailGeo,
-    bDiagGeo,
-    benchTieGeo,
-    benchXGeo,
-    benchGussetGeo,
-    notebookGeo,
-    spineGeo,
-    setSquareGeo,
-    deskStylusGeo,
-    cornerCapGeo,
-    hubGeo,
-    footShadowTex,
-    footShadowMat,
-    footShadowGeo,
-  );
+  group.add(footShadowInst);
+  disposables.push(footShadowTex, footShadowMat, footShadowGeo);
 
   return {
     group,

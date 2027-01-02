@@ -6,6 +6,15 @@ import { ToastProvider } from './context/ToastContext';
 import { GamificationProvider } from './context/GamificationContext';
 import AppShell from './components/AppShell';
 import './index.css';
+import { initBoot } from './lib/boot';
+
+initBoot();
+
+// Start fetching the 3D chunks right away (in parallel with React mounting)
+// instead of waiting for the lazy boundaries to render. React.lazy reuses
+// these same module promises.
+void import('./components/hero/HeroScene');
+void import('./components/SashaStage');
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

@@ -10,6 +10,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { boot } from '../lib/boot';
 import { createStage } from '../stage/renderer';
 import { loadSashaModel, setModelOpacity } from '../stage/loadModel';
 import { detectTier, prefersReducedMotion } from '../stage/quality';
@@ -73,6 +74,7 @@ export default function SashaStage({ mode, mood = 'idle' }: SashaStageProps) {
     const created = createStage(canvas, tier);
     if (!created) {
       setFailed(true);
+      boot.modelReady(false);
       return;
     }
     // Re-bound after the guard: `frame` is a hoisted function declaration, so
@@ -106,7 +108,7 @@ export default function SashaStage({ mode, mood = 'idle' }: SashaStageProps) {
     let animId = 0;
     let disposed = false;
 
-    void loadSashaModel()
+    void loadSashaModel({ onProgress: (p) => boot.modelProgress(p) })
       .then((loaded) => {
         if (disposed) return;
         model = loaded.object;
@@ -115,11 +117,23 @@ export default function SashaStage({ mode, mood = 'idle' }: SashaStageProps) {
         // Re-seed pose interpolation with true model metrics so there is no
         // one-frame scale/position flash at the final destination.
         seeded = false;
-        entranceGroup.add(model);
+        const loadedModel = model;
+        const finish = () => {
+          if (disposed) return;
+          entranceGroup.add(loadedModel);
+          try {
+            stage.renderer.compile(stage.scene, stage.camera);
+          } catch {
+            // Compile on first render if pre-compile fails.
+          }
+          boot.modelReady(true);
+        };
+        finish();
       })
       .catch((err) => {
         console.warn('SashaStage: model failed to load', err);
         if (!disposed) setFailed(true);
+        boot.modelReady(false);
       });
 
     // Pointer tracking, smoothed in the loop.
@@ -133,14 +147,19 @@ export default function SashaStage({ mode, mood = 'idle' }: SashaStageProps) {
     };
     window.addEventListener('mousemove', onPointerMove);
 
-    // Eased pose state carried across frames.
+    // Eased pose state carried across frames (pre-allocated to avoid per-frame GC).
     const curPos = new THREE.Vector3();
     const curScale = new THREE.Vector3(1, 1, 1);
+    const tmpPos = new THREE.Vector3();
+    const tmpScale = new THREE.Vector3();
+    const tmpCamPos = new THREE.Vector3();
+    const tmpCamTarget = new THREE.Vector3();
     let curRotX = 0;
     let curRotY = 0;
     let curRotZ = 0;
     let curOpacity = 0;
     let seeded = false;
+    let prevMode: StageMode = modeRef.current;
 
     const camPos = new THREE.Vector3().copy(stage.camera.position);
     const camTarget = new THREE.Vector3(0, 0.6, 0);
@@ -152,12 +171,50 @@ export default function SashaStage({ mode, mood = 'idle' }: SashaStageProps) {
       lastFrame = now;
       const elapsed = (now - startedAt) / 1000;
 
-      pointerX += (targetPointerX - pointerX) * 0.05;
-      pointerY += (targetPointerY - pointerY) * 0.05;
+      const pointerEase = 1 - Math.exp(-4.5 * delta);
+      pointerX += (targetPointerX - pointerX) * pointerEase;
+      pointerY += (targetPointerY - pointerY) * pointerEase;
 
       // --- resolve the active anchor into world space ---------------------
       const currentMode = modeRef.current;
       const viewport = { width: window.innerWidth, height: window.innerHeight };
+
+      // When returning to 'hero' from another view (e.g. 'auth' login screen),
+      // snap the camera to the Hero shot BEFORE projecting the anchor, reset
+      // the pose & opacity, and replay the smooth vertical entrance descent so
+      // Sasha never swoops diagonally from the previous screen's camera/anchor.
+      if (currentMode === 'hero' && prevMode !== 'hero') {
+        seeded = false;
+        curOpacity = 0;
+        curRotX = 0;
+        curRotY = 0;
+        curRotZ = 0;
+        entranceElapsed = 0;
+        entranceDone = reducedMotion;
+        entranceGroup.position.set(
+          SASHA_HERO_FINAL_OFFSET.x,
+          reducedMotion
+            ? SASHA_HERO_FINAL_OFFSET.y
+            : responsiveEntranceStartY(viewport.width),
+          SASHA_HERO_FINAL_OFFSET.z,
+        );
+      }
+      prevMode = currentMode;
+
+      // Seed the camera shot before projecting the anchor when unseeded so
+      // anchorToWorld() uses the exact destination camera on frame 1.
+      if (!seeded) {
+        const firstShot = withDrift(
+          SHOTS[shotFor(currentMode, viewport.width)],
+          elapsed,
+          reducedMotion || currentMode === 'hero',
+        );
+        camPos.set(firstShot.position.x, firstShot.position.y, firstShot.position.z);
+        camTarget.set(firstShot.target.x, firstShot.target.y, firstShot.target.z);
+        stage.camera.position.copy(camPos);
+        stage.camera.lookAt(camTarget);
+      }
+
       const rect = activeAnchorRect();
       let anchor: AnchorFit | null = null;
       if (rect) {
@@ -183,34 +240,29 @@ export default function SashaStage({ mode, mood = 'idle' }: SashaStageProps) {
           anchor,
           amplitude: getVoiceAmplitude(),
           reducedMotion,
+          // Hero: only the entrance descent + landing animate; afterwards he stands still.
+          frozen: currentMode === 'hero',
         },
         metrics,
       );
 
-      // Seed on the first pose so the model doesn't fly in from the origin,
-      // and snap the camera to its first shot so there is no camera fly-in.
-      if (!seeded) {
+      // Seed on the first pose with an active anchor so the model doesn't fly
+      // in from the origin or from a stale previous-mode position.
+      if (!seeded && rect) {
         curPos.set(target.position.x, target.position.y, target.position.z);
         curScale.setScalar(target.scale);
-        const firstShot = withDrift(
-          SHOTS[shotFor(currentMode, viewport.width)],
-          elapsed,
-          reducedMotion,
-        );
-        camPos.set(firstShot.position.x, firstShot.position.y, firstShot.position.z);
-        camTarget.set(firstShot.target.x, firstShot.target.y, firstShot.target.z);
+        curRotX = target.rotation.x;
+        curRotY = target.rotation.y;
+        curRotZ = target.rotation.z;
         seeded = true;
       }
 
-      // Ease toward targets at a relaxed tempo (≈3/s): quick enough to feel
-      // responsive, slow enough that every motion — idle, moods, voice —
-      // reads smooth and natural rather than snappy.
-      const easeK = Math.min(delta * 3, 1);
-      curPos.lerp(
-        new THREE.Vector3(target.position.x, target.position.y, target.position.z),
-        easeK,
-      );
-      curScale.lerp(new THREE.Vector3(target.scale, target.scale, target.scale), easeK);
+      // Frame-rate-independent exponential damping for smooth idle, mood, and voice transitions
+      const easeK = 1 - Math.exp(-4.2 * delta);
+      tmpPos.set(target.position.x, target.position.y, target.position.z);
+      tmpScale.set(target.scale, target.scale, target.scale);
+      curPos.lerp(tmpPos, easeK);
+      curScale.lerp(tmpScale, easeK);
       curRotX += (target.rotation.x - curRotX) * easeK;
       curRotY += (target.rotation.y - curRotY) * easeK;
       curRotZ += (target.rotation.z - curRotZ) * easeK;
@@ -226,7 +278,8 @@ export default function SashaStage({ mode, mood = 'idle' }: SashaStageProps) {
               SASHA_HERO_FINAL_OFFSET.z,
             );
           } else {
-            entranceElapsed += delta;
+            // Hold the descent until the loader has handed over and the hero anchor is seeded.
+            if (boot.isReady() && seeded) entranceElapsed += delta;
             entranceGroup.position.y = entranceOffsetY(
               entranceElapsed,
               SASHA_ENTRANCE_DURATION,
@@ -250,23 +303,21 @@ export default function SashaStage({ mode, mood = 'idle' }: SashaStageProps) {
       }
 
       stage.setGroundOpacity(
-        (reducedMotion ? 0.05 : 0.05 + Math.sin(elapsed * 1.0) * 0.02) * curOpacity,
+        (reducedMotion || currentMode === 'hero'
+          ? 0.05
+          : 0.05 + Math.sin(elapsed * 1.0) * 0.02) * curOpacity,
       );
 
       // --- camera ---------------------------------------------------------
       const shot = withDrift(
         SHOTS[shotFor(currentMode, viewport.width)],
         elapsed,
-        reducedMotion,
+        reducedMotion || currentMode === 'hero',
       );
-      camPos.lerp(
-        new THREE.Vector3(shot.position.x, shot.position.y, shot.position.z),
-        easeK * 0.6,
-      );
-      camTarget.lerp(
-        new THREE.Vector3(shot.target.x, shot.target.y, shot.target.z),
-        easeK * 0.6,
-      );
+      tmpCamPos.set(shot.position.x, shot.position.y, shot.position.z);
+      tmpCamTarget.set(shot.target.x, shot.target.y, shot.target.z);
+      camPos.lerp(tmpCamPos, easeK * 0.6);
+      camTarget.lerp(tmpCamTarget, easeK * 0.6);
       stage.camera.position.copy(camPos);
       stage.camera.lookAt(camTarget);
 

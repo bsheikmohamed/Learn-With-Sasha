@@ -10,17 +10,30 @@
  * Every screen shares ONE header (AppHeader) — same logo, height and styling;
  * only the contextual actions differ per variant.
  */
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useVoice } from '../context/VoiceContext';
 import LandingPage from './LandingPage';
-import AuthScreen from './AuthScreen';
-import ChatHome from './ChatHome';
-import ProfilePage from './ProfilePage';
-import SashaStage, { type StageMode } from './SashaStage';
+import type { StageMode } from './SashaStage';
 import AppHeader from './AppHeader';
 import { LogoMark } from './ui/Logo';
 import Spinner from './Spinner';
+import { boot } from '../lib/boot';
+
+// Everything below the landing page is split out of the entry bundle so the
+// first screen parses and runs far less JavaScript. SashaStage pulls in
+// three.js + GLTFLoader, so it is also loaded on demand (and in parallel with
+// the landing page, not after it).
+const SashaStage = lazy(() => import('./SashaStage'));
+const AuthScreen = lazy(() => import('./AuthScreen'));
+const ChatHome = lazy(() => import('./ChatHome'));
+const ProfilePage = lazy(() => import('./ProfilePage'));
+
+const SCREEN_FALLBACK = (
+  <div className="lws-full-loader">
+    <Spinner size="md" />
+  </div>
+);
 
 /** Build initials (e.g. "Sharveshwar R" -> "SR") for the avatar circle. */
 function initials(name: string): string {
@@ -41,13 +54,40 @@ export default function AppShell() {
   // Authed view: the chat dashboard or the student's profile page.
   const [view, setView] = useState<'chat' | 'profile'>('chat');
 
-  const stageMode: StageMode = loading
-    ? 'hidden'
-    : showLanding
-      ? 'hero'
+  // The landing page never needs the session check, so it is not blocked on
+  // /auth/me: Sasha and the hero start immediately while auth resolves.
+  const stageMode: StageMode = showLanding
+    ? 'hero'
+    : loading
+      ? 'hidden'
       : !user
-        ? 'hero'
+        ? 'auth'
         : 'lesson';
+
+  // Critical asset loading begins as soon as the landing page is mounted.
+  useEffect(() => {
+    boot.assetsStarted();
+  }, []);
+
+  // After the hero is ready, warm only the next-step AuthScreen chunk during
+  // idle time (ChatHome + games load only once the user enters auth/app).
+  useEffect(() => {
+    const warm = () => {
+      const conn = (navigator as Navigator & { connection?: { saveData?: boolean } })
+        .connection;
+      if (conn?.saveData) return;
+      void import('./AuthScreen');
+      if (user) void import('./ChatHome');
+    };
+    return boot.subscribe(() => {
+      if (!boot.isReady()) return;
+      const w = window as Window & {
+        requestIdleCallback?: (cb: () => void) => number;
+      };
+      if (w.requestIdleCallback) w.requestIdleCallback(warm);
+      else setTimeout(warm, 1500);
+    });
+  }, [user]);
 
   useEffect(() => {
     setWasAuthed(!!user);
@@ -58,10 +98,11 @@ export default function AppShell() {
     if (!user) setView('chat');
   }, [user]);
 
-  if (loading) {
+  // Only reachable after the visitor leaves the landing page while the session
+  // check is still in flight.
+  if (loading && !showLanding) {
     return (
       <div>
-        <SashaStage mode="hidden" />
         <div className="lws-full-loader">
           <LogoMark size={56} />
           <Spinner size="md" />
@@ -73,29 +114,34 @@ export default function AppShell() {
     );
   }
 
-  const stage = <SashaStage mode={stageMode} mood={mood} />;
-
-  if (showLanding) {
-    return (
-      <div className="lws-marketing-shell">
-        {stage}
-        <AppHeader
-          variant="landing"
-          onBrandClick={() => {
-            document.getElementById('top')?.scrollIntoView({ behavior: 'smooth' });
-          }}
-        />
-        <LandingPage onGetStarted={() => setShowLanding(false)} />
-      </div>
-    );
-  }
+  const stage = (
+    <Suspense fallback={null}>
+      <SashaStage mode={stageMode} mood={mood} />
+    </Suspense>
+  );
 
   if (!user) {
     return (
       <div className="lws-marketing-shell">
         {stage}
-        <AppHeader variant="auth" onBrandClick={() => setShowLanding(true)} />
-        <AuthScreen />
+        <div className={showLanding ? '' : 'hidden'} aria-hidden={!showLanding}>
+          <AppHeader
+            variant="landing"
+            onBrandClick={() => {
+              document.getElementById('top')?.scrollIntoView({ behavior: 'smooth' });
+            }}
+            onGetStarted={() => setShowLanding(false)}
+          />
+          <LandingPage onGetStarted={() => setShowLanding(false)} />
+        </div>
+        {!showLanding && (
+          <>
+            <AppHeader variant="auth" onBrandClick={() => setShowLanding(true)} />
+            <Suspense fallback={SCREEN_FALLBACK}>
+              <AuthScreen />
+            </Suspense>
+          </>
+        )}
       </div>
     );
   }
@@ -120,11 +166,13 @@ export default function AppShell() {
         onOpenProfile={() => setView('profile')}
         onSignOut={() => void logout()}
       />
-      {view === 'profile' ? (
-        <ProfilePage onBack={() => setView('chat')} />
-      ) : (
-        <ChatHome lessonTrigger={lessonTrigger} />
-      )}
+      <Suspense fallback={SCREEN_FALLBACK}>
+        {view === 'profile' ? (
+          <ProfilePage onBack={() => setView('chat')} />
+        ) : (
+          <ChatHome lessonTrigger={lessonTrigger} />
+        )}
+      </Suspense>
     </div>
   );
 }

@@ -96,6 +96,9 @@ export interface GamifyStats {
   perfectGames: number;
   streak: number;
   rewards: number;
+  uniqueGames?: number;
+  maxCombo?: number;
+  categoryCounts?: Record<string, number>;
 }
 
 export const BADGES: BadgeDef[] = [
@@ -112,6 +115,13 @@ export const BADGES: BadgeDef[] = [
   { id: 'first_game', test: (s) => s.games >= 1 },
   { id: 'games_10', test: (s) => s.games >= 10 },
   { id: 'game_master', test: (s) => s.perfectGames >= 1 },
+  { id: 'math_explorer', test: (s) => (s.uniqueGames ?? 0) >= 5 },
+  { id: 'games_20', test: (s) => (s.uniqueGames ?? 0) >= 20 },
+  { id: 'combo_king', test: (s) => (s.maxCombo ?? 0) >= 5 },
+  { id: 'arithmetic_champ', test: (s) => (s.categoryCounts?.arithmetic ?? 0) >= 3 },
+  { id: 'algebra_apprentice', test: (s) => (s.categoryCounts?.algebra ?? 0) >= 3 },
+  { id: 'geometry_genius', test: (s) => (s.categoryCounts?.geometry ?? 0) >= 3 },
+  { id: 'fraction_master', test: (s) => (s.categoryCounts?.fractions ?? 0) >= 3 },
   { id: 'streak_3', test: (s) => s.streak >= 3 },
   { id: 'streak_7', test: (s) => s.streak >= 7 },
   { id: 'streak_14', test: (s) => s.streak >= 14 },
@@ -237,6 +247,12 @@ export interface AwardInput {
   score?: number;
   total?: number;
   gameId?: string;
+  category?: string;
+  difficulty?: number;
+  pointsScore?: number;
+  maxCombo?: number;
+  hintsUsed?: number;
+  durationSec?: number;
 }
 
 export interface AwardResult {
@@ -291,7 +307,7 @@ async function totalXp(userId: number, rows: RowsFn): Promise<number> {
 /** Aggregate everything the profile/badge/mission views need. `rows` must see
  *  in-transaction events when called mid-award — pass the transaction client. */
 async function loadStats(userId: number, rows: RowsFn): Promise<{ stats: GamifyStats; today: TodayCounts }> {
-  const [xp, lessonRows, evRows, todayRows, rewardRows] = await Promise.all([
+  const [xp, lessonRows, evRows, todayRows, rewardRows, attemptStatsRows] = await Promise.all([
     totalXp(userId, rows),
     rows<{ count: string }>('SELECT COUNT(*) AS count FROM learn_lessons WHERE user_id = $1', [userId]),
     rows<EventRow>(`SELECT kind, xp, meta FROM learn_xp_events WHERE user_id = $1 AND kind IN ('quiz','game')`, [
@@ -303,12 +319,29 @@ async function loadStats(userId: number, rows: RowsFn): Promise<{ stats: GamifyS
       [userId],
     ),
     rows<{ count: string }>('SELECT COUNT(*) AS count FROM learn_rewards WHERE user_id = $1', [userId]),
+    rows<{ game_id: string; category: string; max_combo: number; score: number; total: number }>(
+      `SELECT game_id, category, max_combo, score, total
+         FROM learn_game_attempts
+        WHERE user_id = $1`,
+      [userId],
+    ).catch(() => []),
   ]);
 
   const progress = await getProgress(userId, rows);
   const quizzes = evRows.filter((r) => r.kind === 'quiz');
   const games = evRows.filter((r) => r.kind === 'game');
   const isPerfect = (r: EventRow) => (r.meta.total ?? 0) > 0 && r.meta.score === r.meta.total;
+
+  const uniqueGamesSet = new Set<string>();
+  const categoryCounts: Record<string, number> = {};
+  let maxCombo = 0;
+  for (const row of attemptStatsRows) {
+    uniqueGamesSet.add(row.game_id);
+    if (row.total > 0 && row.score >= Math.ceil(row.total * 0.6)) {
+      categoryCounts[row.category] = (categoryCounts[row.category] ?? 0) + 1;
+    }
+    if (row.max_combo > maxCombo) maxCombo = row.max_combo;
+  }
 
   const stats: GamifyStats = {
     xp,
@@ -318,10 +351,16 @@ async function loadStats(userId: number, rows: RowsFn): Promise<{ stats: GamifyS
     perfectQuizzes: quizzes.filter(isPerfect).length,
     correctAnswers: quizzes.reduce((a, r) => a + (r.meta.score ?? 0), 0),
     quizAnswers: quizzes.reduce((a, r) => a + (r.meta.total ?? 0), 0),
-    games: games.length,
-    perfectGames: games.filter(isPerfect).length,
+    games: Math.max(games.length, attemptStatsRows.length),
+    perfectGames: Math.max(
+      games.filter(isPerfect).length,
+      attemptStatsRows.filter((r) => r.total > 0 && r.score === r.total).length,
+    ),
     streak: progress.streak_count,
     rewards: Number(rewardRows[0]?.count ?? 0),
+    uniqueGames: uniqueGamesSet.size,
+    maxCombo,
+    categoryCounts,
   };
 
   const tq = todayRows.filter((r) => r.kind === 'quiz');
@@ -389,6 +428,29 @@ export async function awardEvent(userId: number, input: AwardInput): Promise<Awa
       [userId, input.kind, refKey, xp, JSON.stringify({ score, total, gameId: input.gameId ?? null })],
     );
     const duplicate = inserted.rows.length === 0;
+
+    if (input.kind === 'game' && input.gameId) {
+      await client
+        .query(
+          `INSERT INTO learn_game_attempts
+             (user_id, game_id, category, score, total, points_score, max_combo, hints_used, difficulty, duration_sec, xp_earned)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+          [
+            userId,
+            input.gameId,
+            input.category ?? 'arithmetic',
+            score,
+            total,
+            Math.max(0, Math.floor(input.pointsScore ?? score * 100)),
+            Math.max(0, Math.floor(input.maxCombo ?? 0)),
+            Math.max(0, Math.floor(input.hintsUsed ?? 0)),
+            Math.max(0, Math.min(3, Math.floor(input.difficulty ?? 0))),
+            Math.max(0, Math.floor(input.durationSec ?? 0)),
+            duplicate ? 0 : xp,
+          ],
+        )
+        .catch(() => undefined);
+    }
 
     let streak = { count: before.streak_count, best: before.best_streak, changed: false };
     const skill = { ...before.game_skill };
@@ -478,6 +540,37 @@ export async function awardEvent(userId: number, input: AwardInput): Promise<Awa
 
 // --- profile / leaderboard reads ---------------------------------------------
 
+export interface GameAttemptRecord {
+  id: number;
+  gameId: string;
+  category: string;
+  score: number;
+  total: number;
+  pointsScore: number;
+  maxCombo: number;
+  hintsUsed: number;
+  difficulty: number;
+  durationSec: number;
+  xpEarned: number;
+  createdAt: string;
+}
+
+export interface GameBestRecord {
+  gameId: string;
+  bestScore: number;
+  bestPoints: number;
+  bestAccuracy: number;
+  attempts: number;
+  lastPlayedAt: string;
+}
+
+export interface CategoryMasteryRecord {
+  category: string;
+  attempts: number;
+  avgAccuracy: number;
+  bestPoints: number;
+}
+
 export interface GamificationProfile {
   xp: number;
   level: number;
@@ -491,10 +584,13 @@ export interface GamificationProfile {
   gameSkill: Record<string, number>;
   stats: GamifyStats;
   missions: Array<{ id: string; progress: number; target: number; xp: number; done: boolean }>;
+  gameHistory: GameAttemptRecord[];
+  gameBests: Record<string, GameBestRecord>;
+  categoryMastery: Record<string, CategoryMasteryRecord>;
 }
 
 export async function getGamification(userId: number): Promise<GamificationProfile> {
-  const [{ stats, today }, progress, badges, rewards] = await Promise.all([
+  const [{ stats, today }, progress, badges, rewards, historyRows, bestRows, catRows] = await Promise.all([
     loadStats(userId, poolRows),
     getProgress(userId),
     pool.query<{ badge_id: string; earned_at: string }>(
@@ -502,8 +598,89 @@ export async function getGamification(userId: number): Promise<GamificationProfi
       [userId],
     ),
     pool.query<{ reward_id: string }>('SELECT reward_id FROM learn_rewards WHERE user_id = $1', [userId]),
+    pool
+      .query<{
+        id: number;
+        game_id: string;
+        category: string;
+        score: number;
+        total: number;
+        points_score: number;
+        max_combo: number;
+        hints_used: number;
+        difficulty: number;
+        duration_sec: number;
+        xp_earned: number;
+        created_at: string;
+      }>(
+        `SELECT id, game_id, category, score, total, points_score, max_combo, hints_used, difficulty, duration_sec, xp_earned, created_at::text AS created_at
+           FROM learn_game_attempts
+          WHERE user_id = $1
+          ORDER BY created_at DESC
+          LIMIT 25`,
+        [userId],
+      )
+      .catch(() => ({ rows: [] })),
+    pool
+      .query<{
+        game_id: string;
+        best_score: number;
+        best_points: number;
+        best_accuracy: number;
+        attempts: string;
+        last_played_at: string;
+      }>(
+        `SELECT game_id,
+                MAX(score) AS best_score,
+                MAX(points_score) AS best_points,
+                MAX(CASE WHEN total > 0 THEN ROUND((score::numeric / total) * 100) ELSE 0 END)::int AS best_accuracy,
+                COUNT(*) AS attempts,
+                MAX(created_at)::text AS last_played_at
+           FROM learn_game_attempts
+          WHERE user_id = $1
+          GROUP BY game_id`,
+        [userId],
+      )
+      .catch(() => ({ rows: [] })),
+    pool
+      .query<{
+        category: string;
+        attempts: string;
+        avg_accuracy: number;
+        best_points: number;
+      }>(
+        `SELECT category,
+                COUNT(*) AS attempts,
+                ROUND(AVG(CASE WHEN total > 0 THEN (score::numeric / total) * 100 ELSE 0 END))::int AS avg_accuracy,
+                MAX(points_score) AS best_points
+           FROM learn_game_attempts
+          WHERE user_id = $1
+          GROUP BY category`,
+        [userId],
+      )
+      .catch(() => ({ rows: [] })),
   ]);
   const lvl = levelForXp(stats.xp);
+  const gameBests: Record<string, GameBestRecord> = {};
+  for (const r of bestRows.rows) {
+    gameBests[r.game_id] = {
+      gameId: r.game_id,
+      bestScore: Number(r.best_score ?? 0),
+      bestPoints: Number(r.best_points ?? 0),
+      bestAccuracy: Number(r.best_accuracy ?? 0),
+      attempts: Number(r.attempts ?? 0),
+      lastPlayedAt: r.last_played_at,
+    };
+  }
+  const categoryMastery: Record<string, CategoryMasteryRecord> = {};
+  for (const r of catRows.rows) {
+    categoryMastery[r.category] = {
+      category: r.category,
+      attempts: Number(r.attempts ?? 0),
+      avgAccuracy: Number(r.avg_accuracy ?? 0),
+      bestPoints: Number(r.best_points ?? 0),
+    };
+  }
   return {
     xp: stats.xp,
     level: lvl.level,
@@ -523,6 +700,22 @@ export async function getGamification(userId: number): Promise<GamificationProfi
       xp: m.xp,
       done: m.progress(today) >= m.target,
     })),
+    gameHistory: historyRows.rows.map((r) => ({
+      id: r.id,
+      gameId: r.game_id,
+      category: r.category,
+      score: r.score,
+      total: r.total,
+      pointsScore: r.points_score,
+      maxCombo: r.max_combo,
+      hintsUsed: r.hints_used,
+      difficulty: r.difficulty,
+      durationSec: r.duration_sec,
+      xpEarned: r.xp_earned,
+      createdAt: r.created_at,
+    })),
+    gameBests,
+    categoryMastery,
   };
 }
 

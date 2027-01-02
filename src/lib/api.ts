@@ -242,6 +242,12 @@ export const api = {
     score: number;
     total: number;
     gameId?: string;
+    category?: string;
+    difficulty?: number;
+    pointsScore?: number;
+    maxCombo?: number;
+    hintsUsed?: number;
+    durationSec?: number;
   }) =>
     request<{ result: AwardResult; profile: GamificationProfile }>(
       '/api/gamification/award',
